@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.DS_Store
+*.db
+*.db-*
+.env
+tests
+pytest.ini
+requirements-dev.txt
+.pytest_cache
+.github
+docs
+seed*.json

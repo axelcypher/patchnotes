@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>{{ name }}</title>
+<link rel="icon" href="/static/icon.svg?v={{ version }}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css?v={{ version }}">
+<script src="/static/theme.js?v={{ version }}"></script>
+<script src="/static/app.js?v={{ version }}" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#list">Zu den Einträgen</a>
+<header class="hero">
+<div class="w bar"><a class="logo" href="/">{{ name }}</a><div id="range"></div>
+<button class="ib" id="theme" type="button" aria-label="Helles oder dunkles Design"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M11 3a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button></div>
+<div class="w"><div class="intro" id="intro"><h1>&nbsp;</h1></div><div class="mx" id="matrix"></div><p class="idle" id="idle"></p></div>
+</header>
+<main class="w">
+<div class="flt"><div class="row tn" id="teams" role="group" aria-label="Nach Team filtern"></div>
+<div class="line"><div class="row" id="kinds" role="group" aria-label="Nach Art filtern"></div>
+<label class="find"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M12 12l4 4"/></svg><input id="search" type="search" placeholder="Suchen" aria-label="Alle Einträge durchsuchen" maxlength="200" autocomplete="off"></label></div>
+<div id="now" role="status"></div></div>
+<div id="list" tabindex="-1"></div>
+<noscript><p>Diese Seite braucht JavaScript.</p></noscript>
+</main>
+</body>
+</html>

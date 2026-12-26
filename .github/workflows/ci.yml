@@ -1,0 +1,33 @@
+name: CI
+
+# Pull request -> tests and test build. Push to main -> tests; a new VERSION is built, tagged and released.
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  ci:
+    uses: axelcypher/ci-workflows/.github/workflows/container.yml@v1
+    with:
+      runs-on: '"ubuntu-latest"'
+      deploy-repo: ${{ vars.PATCHNOTES_DEPLOY_REPOSITORY }}
+      deploy-file: ${{ vars.PATCHNOTES_DEPLOY_ENV_FILE || '.env' }}
+      deploy-kind: env
+      deploy-key: ${{ vars.PATCHNOTES_DEPLOY_IMAGE_KEY || 'PATCHNOTES_IMAGE_VERSION' }}
+      release-on-main: true
+      check-command: pip install -r requirements-dev.txt && python -m pytest
+      python-version: '3.13'
+    secrets: inherit
