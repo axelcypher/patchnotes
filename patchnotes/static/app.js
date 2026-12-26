@@ -47,7 +47,10 @@ const writeUrl = (replace) => {
   if (replace) history.replaceState(null, '', url); else history.pushState(null, '', url);
 };
 const getJson = async (url) => {
-  const response = await fetch(url), body = await response.json();
+  // A login proxy in front answers with a redirect to its login page once the session has ended.
+  const response = await fetch(url, { redirect: 'manual' });
+  if (response.type === 'opaqueredirect') throw new Error('Die Anmeldung ist abgelaufen. Bitte die Seite neu laden.');
+  const body = await response.json();
   if (!response.ok) throw new Error(body.error || response.statusText);
   return body;
 };

@@ -303,3 +303,22 @@ def test_details(client):
     assert client.get("/api/entries/99").status_code == 404
     assert post(client, '{"jsonrpc": "2.0", "id": NaN, "method": "ping"}').json["error"]["code"] == -32600
     assert post(client, "x" * (1024 * 1024 + 1)).json["error"]
+
+
+def test_client_header_is_extra_information(tmp_path):
+    app = create_app(DATABASE_PATH=tmp_path / "t.db", TZ=ZONE, API_KEY=KEY, SEED_FILE="", CLIENT_HEADER="X-Client")
+    client = app.test_client()
+    call(client, "add_team", name="Garten")
+
+    def submit(title, value):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "submit_entry", "arguments": entry(title=title)}}
+        return client.post("/mcp", json=body, headers={"Authorization": f"Bearer {KEY}", "X-Client": value}).json["result"]["structuredContent"]
+
+    assert submit("Eins", "helper")["client"] == "helper"
+    assert submit("Zwei", "x" * 500)["client"] == ""
+    assert submit("Drei", KEY)["client"] == ""
+    assert client.get("/api/entries/1").json["agent"] == ""
+
+
+def test_client_header_is_ignored_unless_configured(client):
+    assert call(client, "submit_entry", **entry())["client"] == ""

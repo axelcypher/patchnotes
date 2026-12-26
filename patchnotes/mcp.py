@@ -63,13 +63,19 @@ def _submitted(done):
     return out
 
 
+def _client():
+    """The caller as a gateway in front names it, if a header for that is configured."""
+    header = current_app.config["CLIENT_HEADER"]
+    return request.headers.get(header, "") if header else ""
+
+
 def _submit_many(store, args):
     entries = args["entries"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_BATCH:
         raise Invalid(f"entries must be a list of 1 to {MAX_BATCH}")
     for entry in entries:
         _check(ENTRY, entry)
-    return {"entries": [{"status": e["status"], "id": e["id"], "title": e["title"]} for e in _submitted(store.submit(entries))]}
+    return {"entries": [{"status": e["status"], "id": e["id"], "title": e["title"]} for e in _submitted(store.submit(entries, _client()))]}
 
 
 def _search(store, args):
@@ -85,7 +91,7 @@ TOOLS = {
     "list_teams": ("All teams with the number of entries and the last day", _schema(), READ,
                    lambda s, a: {"teams": [{k: v for k, v in t.items() if k != "id"} for t in s.teams()]}),
     "submit_entry": ("Add one finished step of your team to the changelog. The same title of the same team on the same day is stored once", ENTRY, ADD,
-                     lambda s, a: _submitted(s.submit([a]))[0]),
+                     lambda s, a: _submitted(s.submit([a], _client()))[0]),
     "submit_entries": (f"Add several finished steps at once, up to {MAX_BATCH}; if one is unusable, none is stored",
                        _schema({"entries": {"type": "array", "minItems": 1, "maxItems": MAX_BATCH, "items": ENTRY}}, ["entries"]), ADD, _submit_many),
     "update_entry": ("Correct an entry of your own team; only the given fields change, an empty text clears a field, the former state is kept",

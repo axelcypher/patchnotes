@@ -41,6 +41,7 @@ def load():
         "SEED_FILE": os.environ.get("SEED_FILE", "").strip(),
         "TZ": tz,
         "KINDS": parse_kinds(os.environ.get("KINDS", "").strip() or DEFAULT_KINDS),
+        "CLIENT_HEADER": os.environ.get("CLIENT_HEADER", "").strip(),
         "WRITING_RULES": os.environ.get("WRITING_RULES", "").strip(),
         "API_KEY": key,
     }

@@ -26,7 +26,7 @@ SCHEMA = [
     CREATE TABLE entries (
         id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams(id),
         kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, topic TEXT NOT NULL, agent TEXT NOT NULL,
-        day TEXT NOT NULL, at TEXT, links TEXT NOT NULL,
+        client TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, at TEXT, links TEXT NOT NULL,
         created_at TEXT NOT NULL, updated_at TEXT, withdrawn_at TEXT, withdrawn_reason TEXT);
     CREATE INDEX entries_day ON entries(day);
     CREATE TABLE revisions (
@@ -269,7 +269,7 @@ class Store:
         self._public(*clean.values())
         return clean
 
-    def _submit(self, db, data):
+    def _submit(self, db, data, client=""):
         if not isinstance(data, dict):
             raise Invalid("an entry must be an object")
         unknown = [str(name) for name in data if name not in ENTRY_FIELDS]
@@ -283,17 +283,24 @@ class Store:
             return self._entry(db, same["id"]), False
         names = ", ".join(clean)
         marks = ",".join("?" * len(clean))
-        new = db.execute(f"INSERT INTO entries(team_id, created_at, {names}) VALUES(?,?,{marks})",
-                         (team["id"], _stamp(_utc()), *clean.values())).lastrowid
+        new = db.execute(f"INSERT INTO entries(team_id, created_at, client, {names}) VALUES(?,?,?,{marks})",
+                         (team["id"], _stamp(_utc()), client, *clean.values())).lastrowid
         return self._entry(db, new), True
 
-    def submit(self, entries):
-        """All or none: with one unusable entry nothing is stored. Returns [(entry, is_new)]."""
+    def submit(self, entries, client=""):
+        """All or none: with one unusable entry nothing is stored. Returns [(entry, is_new)].
+
+        `client` is what a gateway says about the caller: kept as extra information, never a reason to refuse."""
         done = []
+        try:
+            client = _text("agent", client)
+            self._public(client)
+        except Invalid:
+            client = ""
         with self.write() as db:
             for number, data in enumerate(entries, 1):
                 try:
-                    done.append(self._submit(db, data))
+                    done.append(self._submit(db, data, client))
                 except Invalid as error:
                     raise Invalid(f"entry {number}: {error}" if len(entries) > 1 else str(error)) from None
         return done
@@ -341,7 +348,7 @@ class Store:
             return self._entry(db, row["id"])
 
     def _shape(self, row):
-        entry = {name: row[name] for name in ("id", "team", "team_id", "kind", "title", "text", "topic", "agent", "day")}
+        entry = {name: row[name] for name in ("id", "team", "team_id", "kind", "title", "text", "topic", "agent", "client", "day")}
         entry["time"] = None
         if row["at"]:
             entry["time"] = datetime.fromisoformat(row["at"]).astimezone(self.tz).strftime("%H:%M")

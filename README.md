@@ -26,6 +26,7 @@ docker compose up -d --build     # http://localhost:18084
 | `APP_NAME` | Name in the header and the browser tab | `Patchnotes` |
 | `KINDS` | Kinds of change as `key:Label:icon, …`; icons: `plus`, `swap`, `check`, `flag`, `dot` | `neu:Neu:plus, geaendert:Geändert:swap, behoben:Behoben:check, entschieden:Entschieden:flag` |
 | `WRITING_RULES` | Extra rules the agents get with the MCP instructions, e.g. language and tone | none |
+| `CLIENT_HEADER` | Request header in which a gateway names the calling client; stored with new entries as extra information, returned by the tools as `client` | none |
 | `SEED_FILE` | JSON file for a first import (see below) | none |
 | `DATABASE_PATH` | The SQLite file | `/data/patchnotes.db` in the image |
 
