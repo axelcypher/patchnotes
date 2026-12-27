@@ -198,6 +198,7 @@ def test_categories_are_free(client):
     assert call(client, "update_category", name="Umwelt", farbton=90)["rang"] == 1 and [item["rang"] for item in page(client)["kategorien"].values()] == [1]
     assert call(client, "update_category", name="Umwelt", rang=None)["rang"] is None
     assert "rang" in call(client, "update_category", name="Umwelt", rang=0)
+    assert call(client, "update_category", name="Umwelt", rang="7")["rang"] == 7 and "rang" in call(client, "update_category", name="Umwelt", rang="viel")
 
 
 def test_places(client):
