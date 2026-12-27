@@ -49,7 +49,7 @@ FIELDS = {
     "schritte": STEPS,
 }
 STATE = {"type": "string", "enum": list(STATUS), "description": "entwurf, pruefung (needs pruefgrund) or online"}
-WHY = {"type": MAYBE, "maxLength": LIMITS["pruefgrund"], "description": "What has to be checked; only with status pruefung"}
+WHY = {"type": MAYBE, "maxLength": LIMITS["pruefgrund"], "description": f"What has to be checked, at most {LIMITS['pruefgrund']} characters; only with status pruefung"}
 ENTRY = schema({"client_request_id": REQUEST, **FIELDS, "status": STATE, "pruefgrund": WHY}, ["client_request_id", "titel", "kurzname", "art", "kategorie", "text", "schritte", "status"])
 HUE = {"type": "integer", "minimum": 0, "maximum": 359, "description": "Hue in degrees; the page derives the colours for dark and light"}
 SYMBOL = {"type": "string", "enum": list(SYMBOLS)}

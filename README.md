@@ -7,7 +7,7 @@ installation is one site with its own database, chosen with `SITE`:
 | --- | --- | --- |
 | `team` (default) | Changelog of teams: what was done when and by whom | page of the teams, see below |
 | `reallife` | World events as a monthly patch, with sources, planned steps and a review for delicate ones | globe, timeline, entries |
-| `personal` | Personal matters with deadlines and reminders. **Private**, see below | MCP only so far |
+| `personal` | Personal matters with deadlines and reminders. **Private**, see below | deadlines as burning fuses, groups by urgency, changes |
 
 They share the core (database helpers, MCP protocol, fonts, dark and light design); every site brings its own rules,
 tools, page and look (`patchnotes/sites/<name>`). The interface is German.
@@ -37,8 +37,11 @@ default with a light mode, and works on phones.
 Matters with a deadline, the next action, sources and a history. Imports never overwrite what was marked as the decision
 of the person (`manuell`). `get_due` names what needs attention and which reminder is due; the site itself sends nothing.
 
-The contents are private: put nothing but `/mcp` and `/health` on the network. Values never appear in the log, in
-an address or in an error message.
+The page shows what is due, who changed what, and lets the person finish, snooze or drop a matter.
+
+The contents are private and the page itself has **no login**: put it behind the login of a reverse proxy and leave only
+`/mcp` (own key) and `/health` open. Values never appear in the log, in an address or in an error message; the search runs
+in the browser.
 
 ## Run it
 
@@ -57,6 +60,7 @@ docker compose up -d --build     # http://localhost:18084
 | `KINDS` | Site `team`: kinds of change as `key:Label:icon, …`; icons: `plus`, `swap`, `check`, `flag`, `dot` | `neu:Neu:plus, geaendert:Geändert:swap, behoben:Behoben:check, entschieden:Entschieden:flag` |
 | `WRITING_RULES` | Extra rules the agents get with the MCP instructions, e.g. language and tone | none |
 | `CLIENT_HEADER` | Request header in which a gateway names the calling client; stored with new entries as extra information, returned by the tools as `client` | none |
+| `CLIENT_NAMES` | Site `personal`: how the page names those clients, `importer:Assistant, …` | the name as sent |
 | `REVIEW_CLIENTS` | Site `reallife`: clients that may decide reviews, comma separated, as `CLIENT_HEADER` names them | everybody |
 | `SITE_LINKS` | A narrow bar above every site with links to the others, `team:Coop:https://…, reallife:Multiplayer:https://…`. Without it there is no bar | none |
 | `SEED_FILE` | JSON file for a first import (see below) | none |
