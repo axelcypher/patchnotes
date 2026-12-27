@@ -28,6 +28,7 @@ SNOOZE = {"status", "zurueckgestellt_bis"}  # always protected together
 MONEY = {"betrag", "waehrung"}
 FREE = {"externer_schluessel", "zuletzt_geprueft"}  # bookkeeping of the import, never protected
 MAX_SOURCES = 40
+LAST_YEAR = 2199
 
 SCHEMA = [CATEGORIES + """;
     CREATE TABLE items (
@@ -48,7 +49,7 @@ SCHEMA = [CATEGORIES + """;
 
 
 def _one_of(name, value, allowed):
-    if value not in allowed:
+    if not isinstance(value, str) or value not in allowed:
         raise Invalid(f"{name} must be one of: {', '.join(allowed)}")
     return value
 
@@ -103,6 +104,7 @@ def _merge(old, new):
 
 class Store(Categories, Database):
     SCHEMA = SCHEMA
+    MARK = 0x504E0003
 
     def _functions(self, db):
         db.execute("PRAGMA secure_delete=ON")  # a deleted matter is really gone from the file
@@ -114,6 +116,8 @@ class Store(Categories, Database):
 
     def _moment(self, name, value):
         """A day (2027-02-08, all day) or a moment in the local zone with its offset."""
+        if isinstance(value, str) and value[:4].isdigit() and int(value[:4]) > LAST_YEAR:
+            raise Invalid(f"{name}: the year must be at most {LAST_YEAR}; leave out a date without an end")
         if isinstance(value, str) and "T" in value:
             try:
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?", value):
@@ -354,8 +358,8 @@ class Store(Categories, Database):
             self._current(row, revision)
             db.execute("DELETE FROM items WHERE id=?", (row["id"],))
         with self._open() as db:
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the log beside the file still holds the old pages
-        return {"ergebnis": "geloescht", "id": item_id}
+            busy = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]  # the log beside the file still holds the old pages
+        return {"ergebnis": "geloescht", "id": item_id, "hinweise": ["The file was being read; the last traces go with the next change."] if busy else []}
 
     # --- reading
 

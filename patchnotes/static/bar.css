@@ -1,0 +1,14 @@
+/* The bar above all sites. It looks the same everywhere, also in the light design. */
+.pl{background:#24222a;color:#c3c0cb;font:600 15px/1 Barlow,system-ui,sans-serif}
+.pl .in{max-width:1240px;height:40px;margin:0 auto;padding-inline:40px;display:flex;justify-content:space-between;box-sizing:border-box}
+.pl nav{display:flex;gap:32px}
+.pl a{position:relative;display:flex;align-items:center;color:inherit;text-decoration:none;padding-bottom:3px;box-sizing:border-box}
+.pl a:hover,.pl a[aria-current]{color:#fff}
+.pl .personal{--p:#ffb65c}.pl .team{--p:#a9c8ff}.pl .reallife{--p:#6fe0c8}
+.pl i{position:absolute;inset:auto 0 0;height:3px;display:flex;gap:3px}
+.pl i b{flex:1;background:#57535f}
+.pl a:hover i b{background:#8d8997}.pl a[aria-current] i b{background:var(--p)}
+.pl button{width:44px;height:100%;margin-right:-11px;padding:0;display:grid;place-items:center;background:none;border:0;color:inherit;cursor:pointer}.pl button:hover{color:#fff}
+.pl :is(a,button):focus-visible{outline:2px solid #fff;outline-offset:-2px}
+@media (max-width:760px){.pl .in{height:44px;padding-inline:20px}.pl nav{gap:22px}}
+@media (max-width:350px){.pl nav{gap:16px}.pl{font-size:14px}}

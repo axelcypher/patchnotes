@@ -162,6 +162,16 @@ def test_batch_reports_each(client):
     assert [item["ergebnis"] for item in answer] == ["angelegt", "fehler", "angelegt"] and answer[1]["fehler"]["code"] == "ungueltig"
 
 
+def test_a_batch_survives_strange_types(client):
+    answer = call(client, "upsert_items", vorgaenge=[matter(1), matter(2, status=["offen"]), matter(3, kategorie={"a": 1}), matter(4)])["vorgaenge"]
+    assert [item["ergebnis"] for item in answer] == ["angelegt", "fehler", "fehler", "angelegt"]
+
+
+def test_dates_without_an_end(client):
+    assert "leave out" in call(client, "upsert_item", **matter(handlungsfrist="9999-12-31")) and "leave out" in call(client, "upsert_item", **matter(ereignisdatum="9999-12-31T10:00"))
+    assert call(client, "get_due")["gesamt"] == 0
+
+
 def test_categories(client):
     assert call(client, "list_categories")["gesamt"] == 8
     assert call(client, "create_category", name="Verträge & abos", farbton=1, symbol="buch")["ergebnis"] == "schon vorhanden"

@@ -19,7 +19,7 @@ class Categories:
 
     @staticmethod
     def _symbol(value):
-        if value not in SYMBOLS:
+        if not isinstance(value, str) or value not in SYMBOLS:
             raise Invalid(f"symbol must be one of: {', '.join(SYMBOLS)}")
         return value
 

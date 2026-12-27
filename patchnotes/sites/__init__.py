@@ -9,7 +9,8 @@ from typing import Callable
 
 from flask import Blueprint
 
-NAMES = ("team", "reallife", "personal")
+from ..config import SITES
+
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,6 @@ class Site:
 
 
 def find(name):
-    if name not in NAMES:
-        raise RuntimeError(f"SITE={name} is unknown, use one of: {', '.join(NAMES)}")
+    if name not in SITES:
+        raise RuntimeError(f"SITE={name} is unknown, use one of: {', '.join(SITES)}")
     return import_module(f"{__name__}.{name}").SITE

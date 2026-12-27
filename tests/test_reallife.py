@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from patchnotes import create_app
+from patchnotes.config import links
 from patchnotes.sites.reallife import places
 from patchnotes.sites.reallife.dates import parse
 from patchnotes.sites.reallife.store import Store
@@ -235,3 +236,39 @@ def test_seed_runs_once(tmp_path, clock):
 def test_page_and_health(client):
     shown = client.get("/")
     assert "<title>RealLife</title>" in shown.text and client.get("/health").json["status"] == "ok"
+
+
+def test_a_batch_survives_strange_types(client):
+    answer = call(client, "submit_entries", eintraege=[story(), story(titel="B", art=["neu"]), story(titel="C", schritte=[step(schritt_id=[1])]), story(titel="D")])["eintraege"]
+    assert [item["ergebnis"] for item in answer] == ["angelegt", "fehler", "fehler", "angelegt"]
+
+
+def test_a_new_date_ends_the_recheck(client, clock):
+    call(client, "submit_entry", **story(schritte=[step(), step("2026-06-01", "geplant")]))
+    call(client, "set_recheck", story_id=1, schritt_id=2, erneut_pruefen_am="2026-07-01")
+    call(client, "update_entry", story_id=1, revision=1, schritte=[step(schritt_id=1), step("2026-05-25", "geplant", schritt_id=2)])
+    clock.day = date(2026, 5, 27)
+    assert call(client, "get_due_events")["gesamt"] == 1
+
+
+def test_page_arguments(client):
+    assert client.get("/api/patch?eintrag=99999999999999999999").status_code == 400
+
+
+def test_a_file_belongs_to_one_site(client, tmp_path):
+    with pytest.raises(RuntimeError, match="another site"):
+        create_app(SITE="personal", DATABASE_PATH=tmp_path / "r.db", TZ=ZONE, API_KEY=KEY, SEED_FILE="")
+    with pytest.raises(RuntimeError, match="another site"):
+        create_app(SITE="team", DATABASE_PATH=tmp_path / "r.db", TZ=ZONE, API_KEY=KEY, SEED_FILE="")
+
+
+def test_the_bar_above_all_sites(tmp_path):
+    links_ = links("team:Coop:https://a.example, reallife:Multiplayer:https://b.example:8443/x")
+    for site in ("team", "reallife"):
+        app = create_app(SITE=site, DATABASE_PATH=tmp_path / f"{site}.db", TZ=ZONE, API_KEY=KEY, SEED_FILE="", SITE_LINKS=links_)
+        page = app.test_client().get("/").text
+        assert page.count('id="theme"') == 1 and page.count("aria-current") == 1 and "https://b.example:8443/x" in page
+    assert "Coop" not in create_app(SITE="team", DATABASE_PATH=tmp_path / "t.db", TZ=ZONE, API_KEY=KEY, SEED_FILE="").test_client().get("/").text
+    for wrong in ("team", "team:Coop:javascript:alert(1)", "other:X:https://a.example"):
+        with pytest.raises(RuntimeError):
+            links(wrong)

@@ -74,7 +74,7 @@ TOOLS = {
     "create_category": ("Add a category if none of the existing ones fits", schema({
         "name": text("Name", maxLength=40), "farbton": {"type": "integer", "minimum": 0, "maximum": 359, "description": "Hue"}, "symbol": {"type": "string", "enum": list(SYMBOLS)}}, ["name", "farbton", "symbol"]), ADD,
         lambda s, a: s.add_category(a["name"], a["farbton"], a["symbol"])),
-    "delete_item": ("Delete an item with its history for good. Only when the person asks for it in so many words; else set_status erledigt or verworfen", schema({"id": ID, "revision": REVISION}, ["id", "revision"]), CHANGE,
+    "delete_item": ("Delete an item with its history for good. Only when the person asks for it in so many words; else set_status erledigt or verworfen. A later import of the same source would create it again", schema({"id": ID, "revision": REVISION}, ["id", "revision"]), CHANGE,
                     lambda s, a: s.delete(a["id"], a["revision"])),
 }
 

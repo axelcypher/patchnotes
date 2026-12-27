@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .secret_files import secret
 
 MIN_KEY_LENGTH = 32
+SITES = ("team", "reallife", "personal")
 
 
 def setting(name):
@@ -13,6 +14,17 @@ def setting(name):
 
 def names(value):
     return frozenset(filter(None, (part.strip() for part in value.split(","))))
+
+
+def links(value):
+    """SITE_LINKS, "team:Coop:https://a.example, reallife:Multiplayer:https://b.example": the bar above all sites."""
+    found = []
+    for part in filter(None, (part.strip() for part in value.split(","))):
+        site, name, url = (*(piece.strip() for piece in part.split(":", 2)), "", "")[:3]
+        if site not in SITES or not name or not url.startswith(("https://", "http://")):
+            raise RuntimeError("SITE_LINKS must look like team:Name:https://address, reallife:Name:https://address")
+        found.append({"site": site, "name": name, "url": url})
+    return found
 
 
 def load():
@@ -32,6 +44,7 @@ def load():
         "DATABASE_PATH": setting("DATABASE_PATH") or "patchnotes.db",
         "SEED_FILE": setting("SEED_FILE"),
         "TZ": tz,
+        "SITE_LINKS": links(setting("SITE_LINKS")),
         "CLIENT_HEADER": setting("CLIENT_HEADER"),
         "WRITING_RULES": setting("WRITING_RULES"),
         "API_KEY": key,

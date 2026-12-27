@@ -52,7 +52,18 @@ def each(items, run):
             done.append({"nummer": place, **run(item)})
         except Invalid as error:
             done.append({"nummer": place, "ergebnis": "fehler", "fehler": {"code": error.code, "text": str(error)}})
+        except Exception as error:
+            _log_failure("batch item", error)
+            done.append({"nummer": place, "ergebnis": "fehler", "fehler": {"code": "intern", "text": "Internal error, this one was not stored"}})
     return done
+
+
+def _log_failure(what, error):
+    """A private site keeps contents out of the log; a traceback can carry them."""
+    if current_app.extensions["site"].private:
+        log.error("%s failed: %s", what, type(error).__name__)
+    else:
+        log.exception("%s failed", what)
 
 
 def _tools():
@@ -64,7 +75,8 @@ def check(expected, args):
         raise Invalid("arguments must be an object")
     unknown = [name for name in args if name not in expected["properties"]]
     if unknown:
-        raise Invalid(f"unknown field: {', '.join(map(str, unknown))}. Known: {', '.join(expected['properties']) or 'none'}")
+        names = "" if current_app.extensions["site"].private else f": {', '.join(map(str, unknown))}"  # could be contents in the wrong place
+        raise Invalid(f"unknown field{names}. Known: {', '.join(expected['properties']) or 'none'}")
     missing = [name for name in expected["required"] if args.get(name) is None]
     if missing:
         raise Invalid(f"missing: {', '.join(missing)}")
@@ -117,11 +129,7 @@ def _answer(message):
         except KeyError as error:
             out["error"] = {"code": -32602, "message": f"Unknown tool: {error.args[0]}"}
         except Exception as error:
-            # A private site keeps contents out of the log; a traceback can carry them.
-            if current_app.extensions["site"].private:
-                log.error("tool %s failed: %s", params["name"], type(error).__name__)
-            else:
-                log.exception("tool failed")
+            _log_failure(f"tool {params['name']}", error)
             out["error"] = {"code": -32603, "message": "Internal error, nothing was stored"}
     else:
         out["error"] = {"code": -32601, "message": f"Method not found: {method}"}

@@ -28,19 +28,21 @@ function scale(entry) {
 export function prepare(data) {
   const [year, month] = data.monat.split('.').map(Number), first = Date.UTC(year, month - 1, 1), length = new Date(Date.UTC(year, month, 0)).getUTCDate(), days = length + AHEAD;
   const index = (day) => Math.round((utc(day) - first) / 864e5) + 1;
+  const known = data.monat === data.aktuell || data.monate.some((item) => item.monat === data.monat);
   const today = index(data.heute), current = data.monat === data.aktuell, last = clamp(today, 1, length);
   const nextName = MONTHS[month % 12];
-  const show = (day, long) => { const other = Number(day.slice(0, 4)) !== year && index(day) > days; return long ? longDate(day, other) : shortDate(day, other); };
+  const show = (day, long) => { const other = Number(day.slice(0, 4)) !== year && (index(day) < 1 || index(day) > days); return long ? longDate(day, other) : shortDate(day, other); };
   const steps = (entry) => entry.schritte.map((step) => {
-    const from = index(step.von), to = index(step.bis), exact = isDay(step.datum);
+    const past = step.stand === 'passiert', from = index(step.von), to = past ? Math.min(index(step.bis), Math.max(last, from)) : index(step.bis), exact = isDay(step.datum);
     const at = exact ? from : to > days ? days + 1 : to < 1 ? 0 : Math.round((Math.max(1, from) + to) / 2);
     return { ...step, at, exact, early: at < 1, late: at > days, plan: step.stand === 'geplant', off: step.stand === 'abgesagt', when: exact ? show(step.datum) : step.datum, whenLong: exact ? show(step.datum, true) : step.datum,
+      quellen: step.quellen.map((source) => ({ ...source, published: source.veroeffentlicht_am && show(source.veroeffentlicht_am) })),
       before: step.fruehere_termine.map((day) => (isDay(day) ? show(day) : day)) };
   });
   const items = data.eintraege.map((entry) => {
     const list = steps(entry), done = list.filter((step) => step.stand === 'passiert'), start = done[0];
     const category = data.kategorien[entry.kategorie];
-    return { ...entry, steps: list, last: Math.max(...done.map((step) => step.at)), date: show(entry.tag), since: start.early ? start.whenLong : '', until: list.find((step) => step.late && step.plan)?.when || '', scale: scale(entry), category, hue: category.farbton,
+    return { ...entry, steps: list, last: Math.max(...done.map((step) => step.at)), date: done.at(-1).when, since: start.early ? start.whenLong : '', until: list.find((step) => step.late && step.plan)?.when || '', scale: scale(entry), category, hue: category.farbton,
       at: entry.lage === 'ort' ? [entry.lon, entry.lat] : null, arc: entry.zweiter_lat == null ? null : [entry.zweiter_lon, entry.zweiter_lat], world: entry.lage === 'weltweit', sky: entry.lage === 'all',
       where: entry.zweiter_ort ? `${entry.ort} und ${entry.zweiter_ort}` : entry.ort,
       head: plain([entry.titel, entry.kurzname, entry.ort, entry.zweiter_ort, entry.suchworte].filter(Boolean).join(' ')),
@@ -51,7 +53,7 @@ export function prepare(data) {
   for (const item of items) newest.set(item.kategorie, Math.max(newest.get(item.kategorie) ?? -1, item.last));
   const categories = [...newest].sort((a, b) => b[1] - a[1]).map(([id]) => ({ id, ...data.kategorien[id] }));
   const coming = data.naechste.map((step) => ({ ...step, hue: data.kategorien[step.kategorie].farbton, when: isDay(step.datum) ? shortDate(step.datum, true) : step.datum, here: items.some((item) => item.id === step.id) }));
-  return { month: data.monat, name: MONTHS[month - 1], nextName, year, length, days, today, last, current, newest: data.aktuell, updated: data.stand, items, categories, coming, months: data.monate, lead: data.satz || fallback(items) };
+  return { known, month: data.monat, name: MONTHS[month - 1], nextName, year, length, days, today, last, current, newest: data.aktuell, updated: data.stand, items, categories, coming, months: data.monate, lead: data.satz || fallback(items) };
 }
 function fallback(items) {
   const names = [...items].sort((a, b) => b.hervorheben - a.hervorheben || b.last - a.last).slice(0, 4).map((item) => item.kurzname);

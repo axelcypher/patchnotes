@@ -1,7 +1,7 @@
 import { Component, html, render } from '/static/vendor/preact-htm.js';
 import { SYMBOLS } from '/static/symbols.js';
 import { Globe } from './globe.js';
-import { KINDS, MONTHS, longDate, matches, monthName, prepare, shortDate, track } from './view.js';
+import { KINDS, MONTHS, longDate, matches, monthName, prepare, track } from './view.js';
 
 const FEW = 5, LONG = 8; // up to FEW entries stand open and without filters; more than LONG rows are shortened on phones
 const STEP = 1500; // ms per entry while the month plays
@@ -10,7 +10,8 @@ const Icon = ({ d, size = 16, width = 1.6, label }) => html`<svg width=${size} h
 const Kind = ({ item, plain }) => html`<${Icon} d=${KINDS[item.art][1]} width=${2} label=${plain ? null : KINDS[item.art][0]}/>`;
 const Change = ({ item }) => item.alt && html`<span class="df">${item.alt_neu_hinweis && html`<em>${item.alt_neu_hinweis}</em>`}<s>${item.alt}</s><svg width="20" height="12" viewBox="0 0 22 12" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="wird zu"><path d="M0 6h20M15 1l5 5-5 5"/></svg><span>${item.neu}</span></span>`;
 const Scale = ({ of }) => of && html`<span class="ba" aria-hidden="true"><span>0</span><span class=${of.less ? 'bt less' : 'bt'}><i style=${{ width: `${of.low}%` }}/><i style=${{ width: `${of.rest}%` }}/></span><span>${of.end}</span></span>`;
-const Sources = ({ of }) => of.map((source, n) => html`${n ? ', ' : ' '}<a href=${source.url} target="_blank" rel="noopener noreferrer">${source.herausgeber}${source.veroeffentlicht_am && `, ${shortDate(source.veroeffentlicht_am)}`}</a>`);
+const Sources = ({ of }) => of.map((source, n) => html`${n ? ', ' : ' '}<a href=${source.url} target="_blank" rel="noopener noreferrer">${source.herausgeber}${source.published && `, ${source.published}`}</a>`);
+const stepKey = (step) => `${step.id}-${step.von}-${step.text}`;
 const color = (hue) => ({ '--h': hue });
 const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const address = (query) => { const text = new URLSearchParams(query).toString(); return text ? `/?${text}` : '/'; };
@@ -29,7 +30,8 @@ class App extends Component {
 
   componentDidMount() {
     this.open(location.search);
-    addEventListener('popstate', () => this.open(location.search));
+    addEventListener('popstate', () => this.travel());
+    document.querySelector('.pl button')?.addEventListener('click', this.theme);
     // a page left open for a long time gets the news when someone looks at it again
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - this.loaded > 6e5) this.load(new URLSearchParams(location.search), true); });
   }
@@ -47,18 +49,33 @@ class App extends Component {
   // --- loading a month
 
   open(search) { return this.load(new URLSearchParams(search)); }
+  /** Back and forward. Within a month everything stays as it is, only the chosen entry changes; a jump to a heading changes nothing. */
+  travel() {
+    if (location.search === this.search) return;
+    const query = new URLSearchParams(location.search), entry = Number(query.get('eintrag')) || 0, { patch } = this.state;
+    if (!patch || (query.get('patch') || patch.newest) !== patch.month || (entry && !this.item(entry))) { this.open(location.search); return; }
+    this.search = location.search;
+    if (entry) this.pick(entry); else this.back();
+    if (entry) this.setState(({ open }) => ({ open: { ...open, [entry]: true } }));
+  }
   async load(query, quiet) {
+    if (!quiet) this.search = location.search;
     const month = query.get('patch'), entry = Number(query.get('eintrag')) || 0, wanted = (this.wanted = {});
     try {
       const answer = await fetch(`/api/patch?${new URLSearchParams({ ...(month && { monat: month }), ...(entry && { eintrag: entry }) })}`);
       if (!answer.ok) throw new Error(answer.status < 500 ? 'Diesen Patch gibt es nicht.' : 'Der Server meldet einen Fehler.');
       const patch = prepare(await answer.json());
       if (wanted !== this.wanted) return;
+      const found = patch.items.some((item) => item.id === entry), ahead = patch.coming.find((step) => step.id === entry);
+      if (!quiet && !patch.known) throw new Error('Diesen Patch gibt es nicht.');
+      if (!quiet && entry && !found && !ahead) throw new Error('Diesen Eintrag gibt es nicht.');
       this.loaded = Date.now();
       clearTimeout(this.timer);
       document.title = `${document.body.dataset.name} ${patch.month}`;
       this.setState({ ...(quiet ? {} : CLEAN), patch, error: '', day: patch.last, playing: false }, () => {
-        if (!quiet && entry && patch.items.some((item) => item.id === entry)) this.goto(entry, false);
+        if (quiet || !entry) return;
+        if (found) this.goto(entry, false);
+        else this.setState({ coming: stepKey(ahead) }, () => document.querySelector('.end')?.scrollIntoView({ block: 'start' }));
       });
     } catch (error) {
       if (wanted === this.wanted && !quiet) this.setState({ error: error instanceof TypeError ? 'Der Server ist nicht erreichbar.' : error.message });
@@ -74,6 +91,7 @@ class App extends Component {
 
   // --- choosing entries and days
 
+  link(id) { const { patch } = this.state; return address({ ...(patch.current ? {} : { patch: patch.month }), eintrag: id }).slice(1); }
   item(id) { return this.state.patch.items.find((item) => item.id === id); }
   browsing() { return this.state.playing || this.state.day !== this.state.patch.last; }
   stop() { clearTimeout(this.timer); if (this.state.playing) this.setState({ playing: false }); }
@@ -81,7 +99,7 @@ class App extends Component {
   goto = (id, remember = true) => {
     const { open } = this.state;
     this.pick(id);
-    if (remember) history.replaceState(null, '', address({ eintrag: id }));
+    if (remember && this.search !== this.link(id)) { this.search = this.link(id); history.pushState(null, '', `/${this.search}`); }
     this.setState({ open: { ...open, [id]: true }, ...(matches(this.item(id), this.state) ? {} : { topic: '', kind: '', q: '' }) }, () => {
       const row = document.querySelector(`[data-entry="${id}"]`);
       row?.scrollIntoView({ block: innerHeight < 700 ? 'start' : 'center', behavior: smooth() });
@@ -146,7 +164,7 @@ class App extends Component {
   }
   bar(light, links) {
     return html`<div class="w bar"><a class="logo" href="/" onClick=${(event) => this.visit(event, {})}>${document.body.dataset.name}</a>${links.map(([to, name]) => html`<a href=${to}>${name}</a>`)}
-      <button class="ib" type="button" aria-label=${light ? 'Dunkles Design einschalten' : 'Helles Design einschalten'} onClick=${this.theme}><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d=${paths.sun} fill="currentColor"/></svg></button></div>`;
+      ${!document.querySelector('.pl') && html`<button class="ib" type="button" aria-label=${light ? 'Dunkles Design einschalten' : 'Helles Design einschalten'} onClick=${this.theme}><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d=${paths.sun} fill="currentColor"/></svg></button>`}</div>`;
   }
   intro(patch) {
     const { day, playing } = this.state, browsing = this.browsing(), item = this.item(this.state.active);
@@ -166,7 +184,7 @@ class App extends Component {
   }
   dayList(day) {
     const list = this.onDay(day);
-    return html`<div>${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">An diesem Tag steht nichts im Patch.</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Monatsende'}</button></div>`;
+    return html`<div class="day">${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">An diesem Tag steht nichts im Patch.</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Monatsende'}</button></div>`;
   }
   one(item) {
     return html`<div class="one h" style=${color(item.hue)}><small><${Kind} item=${item} plain/><span>${KINDS[item.art][0]}, ${item.where}, ${item.date}</span></small><h2>${item.titel}</h2><${Change} item=${item}/><div><button type="button" class="lnk" onClick=${() => this.goto(item.id)}>Eintrag lesen</button><button type="button" class="lnk" onClick=${this.back}>Zur Übersicht</button></div></div>`;
@@ -174,29 +192,29 @@ class App extends Component {
   pin(item, n) {
     const { active, day } = this.state, now = this.browsing() && item.steps.some((step) => step.at === day);
     return html`<button type="button" key=${item.id} data-id=${item.id} class=${`pin h${item.sky ? ' sky' : ''}${active === item.id ? ' act' : ''}${now ? ' new' : ''}`} style=${color(item.hue)} aria-label=${`${item.titel}, ${item.where}`}
-      onClick=${(event) => this.pick(event.detail ? this.globe.nearest(event)?.id ?? item.id : item.id)}><u style=${{ animationDelay: `${(n * 0.37) % 3.4}s` }}/><i/><em>${item.kurzname}</em></button>`;
+      onClick=${(event) => this.pick(event.detail && event.target.tagName !== 'EM' ? this.globe.nearest(event)?.id ?? item.id : item.id)}><u style=${{ animationDelay: `${(n * 0.37) % 3.4}s` }}/><i/><em>${item.kurzname}</em></button>`;
   }
 
   timeline(patch) {
-    const { width, day, all, active } = this.state, at = (n) => ((n - 0.5) / patch.days) * 100, long = patch.items.length > LONG, today = patch.current && patch.today <= patch.days;
+    const { width, day, all, active, topic, kind, q } = this.state, filtered = !!(topic || kind || q.trim()), at = (n) => ((n - 0.5) / patch.days) * 100, long = patch.items.length > LONG, today = patch.current && patch.today <= patch.days;
     const row = (item) => {
       const line = track(item, patch, width), browsing = this.browsing();
       const state = (step) => `m${step.plan ? ' plan' : ''}${step.off ? ' off' : ''}${step.early ? ' early' : step.late ? ' late' : ''}${browsing && step.at === day ? ' now' : browsing && step.at > day ? ' soon' : ''}`;
       const say = (step) => `${step.whenLong}: ${step.text}${step.off ? ', abgesagt' : ''}`;
       return html`<button type="button" key=${item.id} class=${`r${item.hervorheben ? ' top' : ''}${matches(item, this.state) ? '' : ' dim'}${active === item.id ? ' on' : ''}`} onClick=${() => this.goto(item.id)} aria-label=${`${item.titel}. ${item.steps.map(say).join('. ')}`}>
-        <span class="nm">${item.kurzname}<small>${item.until ? `${item.date} bis ${item.until}` : item.date}</small></span>
+        <span class="nm"><span>${item.kurzname}</span><small>${item.until ? `${item.date} bis ${item.until}` : item.date}</small></span>
         <span class="tk"><i style=${{ left: `${line.first}%`, width: `${line.done - line.first}%` }}/><i class="pl" style=${{ left: `${line.done}%`, width: `${line.last - line.done}%` }}/>
           ${line.early && html`<span class="eg">${line.early}</span>`}${line.late && html`<span class="eg out">${line.late}</span>`}
           ${line.marks.map(({ step, x }) => html`<span class=${state(step)} style=${{ left: `${x}%` }} title=${say(step)}/>`)}<span class="lb" style=${{ left: `${line.x}%` }}>${item.kurzname}</span></span></button>`;
     };
     const ticks = Array.from({ length: patch.days }, (_, n) => { const number = n + 1, inMonth = number <= patch.length, shown = inMonth ? number : number - patch.length, week = new Date(Date.UTC(patch.year, Number(patch.month.slice(5)) - 1, number)).getUTCDay();
-      return html`<span class=${`ax${today && number === patch.today ? ' td' : week % 6 === 0 ? ' we' : ''}${[1, 8, 15, 22].includes(shown) && patch.days - number > 1 ? '' : ' min'}`} style=${{ left: `${at(number)}%` }}>${shown}</span>`; });
+      return html`<span class=${`ax${today && number === patch.today ? ' td' : week % 6 === 0 ? ' we' : ''}${(today && number === patch.today) || ([1, 8, 15, 22].includes(shown) && patch.days - number > 1 && !(today && Math.abs(number - patch.today) < 3)) ? '' : ' min'}`} style=${{ left: `${at(number)}%` }}>${shown}</span>`; });
     return html`<section class="tl" id="verlauf"><div class="w"><div class="hd"><h2>Verlauf</h2><p class="key"><span><i/>passiert</span><span><i class="o"/>geplant</span></p></div>
-      <div class=${long && !all ? 'tr short' : 'tr'} role="group" aria-label=${`Zeitleiste vom 1. ${patch.name} bis 10. ${patch.nextName}`}>
+      <div class=${filtered ? 'tr filtered' : long && !all ? 'tr short' : 'tr'} role="group" aria-label=${`Zeitleiste vom 1. ${patch.name} bis 10. ${patch.nextName}`}>
         <div class="ov" ref=${this.setTrack} style=${{ '--n': patch.days }}><div class="gr"/>${today && html`<div class="fu" style=${{ left: `${(patch.today / patch.days) * 100}%` }}/>`}${(today || this.browsing()) && html`<div class="cu" style=${{ left: `${at(day)}%` }}/>`}</div>
         ${patch.categories.map((category) => { const items = patch.items.filter((item) => item.kategorie === category.id); return html`<div key=${category.id} class=${`lane h${items.some((item) => matches(item, this.state)) ? '' : ' dim'}`} style=${color(category.farbton)}><b><${Icon} d=${SYMBOLS[category.symbol] || SYMBOLS.etikett}/><span>${category.name}</span></b><div>${items.map(row)}</div></div>`; })}
         <div class="axis" aria-hidden="true">${ticks}<b style=${{ left: '0%' }}>${patch.name}</b><b style=${{ left: `${(patch.length / patch.days) * 100}%` }}>${patch.nextName}</b></div>
-      </div>${long && html`<button type="button" class="lnk mo" aria-expanded=${all} onClick=${() => this.setState({ all: !all })}>${all ? 'Nur Wichtiges zeigen' : `Alle ${patch.items.length} zeigen`}</button>`}</div></section>`;
+      </div>${long && !filtered && html`<button type="button" class="lnk mo" aria-expanded=${all} onClick=${() => this.setState({ all: !all })}>${all ? 'Nur Wichtiges zeigen' : `Alle ${patch.items.length} zeigen`}</button>`}</div></section>`;
   }
 
   entries(patch) {
@@ -221,11 +239,11 @@ class App extends Component {
     const open = this.isOpen(item);
     return html`<article key=${item.id}><button type="button" class=${`e${item.hervorheben ? ' top' : ''}${this.state.active === item.id ? ' hl' : ''}`} data-entry=${item.id} aria-expanded=${open} onClick=${() => this.toggle(item)}><${Kind} item=${item}/><span><b>${item.titel}</b><${Change} item=${item}/><${Scale} of=${item.scale}/><small>${KINDS[item.art][0]}, ${item.where}, ${item.date}${item.since && `, seit ${item.since}`}</small></span><span class="cv"><${Icon} d="M3 6l5 5 5-5" size=${14} width=${2}/></span></button>
       ${open && html`<div class="dt">${item.text.split(/\n+/).map((part) => html`<p>${part}</p>`)}<ul class="sts">${item.steps.map((step) => html`<li class=${`st${step.plan ? ' plan' : ''}${step.off ? ' off' : ''}`}><b>${step.before.map((day) => html`<s>${day}</s> `)}${step.off ? html`<s>${step.when}</s>` : step.when}</b><span>${step.off ? html`<s>${step.text}</s> Abgesagt.` : step.text}<${Sources} of=${step.quellen}/></span></li>`)}</ul>
-        <div class="so">${!item.world && html`<button type="button" class="lnk" onClick=${() => { this.pick(item.id); this.box.scrollIntoView({ block: 'center', behavior: smooth() }); }}>Auf dem Globus zeigen</button>`}<a class="lnk" href=${address({ eintrag: item.id })}>Link zum Eintrag</a></div></div>`}</article>`;
+        <div class="so">${!item.world && html`<button type="button" class="lnk" onClick=${() => { this.pick(item.id); this.box.scrollIntoView({ block: 'center', behavior: smooth() }); }}>Auf dem Globus zeigen</button>`}<a class="lnk" href=${`/${this.link(item.id)}`}>Link zum Eintrag</a></div></div>`}</article>`;
   }
   coming({ coming }) {
     return html`<section><h2>Nächste Updates</h2><ul>${coming.map((step) => {
-      const key = `${step.id}-${step.von}-${step.text}`, open = this.state.coming === key;
+      const key = stepKey(step), open = this.state.coming === key;
       return html`<li key=${key} class="h" style=${color(step.hue)}><b>${step.when}</b><div><button type="button" aria-expanded=${step.here ? null : open} onClick=${() => (step.here ? this.goto(step.id) : this.setState({ coming: open ? '' : key }))}><b>${step.kurzname}</b> <span>${step.text}</span></button>
         ${open && html`<div class="mr"><p><strong>${step.titel}</strong></p><p>${step.story}</p><p><${Sources} of=${step.quellen}/></p>${step.monat && html`<a class="lnk" href=${address({ eintrag: step.id })} onClick=${(event) => this.visit(event, { eintrag: step.id })}>In Patch ${step.monat} lesen</a>`}</div>`}</div></li>`;
     })}</ul></section>`;

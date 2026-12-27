@@ -54,7 +54,7 @@ def _text(name, value, required=False, lines=False):
 
 
 def _one_of(name, value, allowed):
-    if value not in allowed:
+    if not isinstance(value, str) or value not in allowed:
         raise Invalid(f"{name} must be one of: {', '.join(allowed)}")
     return value
 
@@ -119,6 +119,7 @@ def _address(url):
 
 class Store(Categories, Database):
     SCHEMA = SCHEMA
+    MARK = 0x504E0002
 
     # --- checking what comes in
 
@@ -126,7 +127,7 @@ class Store(Categories, Database):
         """A usable step. `old` maps the ids that exist; a step without an id gets the next one."""
         _only("schritte", data, STEP_FIELDS)
         known = data.get("schritt_id")
-        if known is not None and (isinstance(known, bool) or known not in old):
+        if known is not None and (isinstance(known, bool) or not isinstance(known, int) or known not in old):
             raise Invalid("schritte: this schritt_id does not exist in the story; leave it out for a new step", "nicht_gefunden")
         before = old.get(known, {})
         stand = _one_of("stand", data.get("stand"), ("passiert", "geplant", "abgesagt"))
@@ -352,6 +353,10 @@ class Store(Categories, Database):
             if state == before and wanted == row["status"]:
                 return self._answer(db, row["id"], "unveraendert")
             self._save(db, row, state, wanted, reason, client)
+            dates = {step["schritt_id"]: step["datum"] for step in planned(before)}
+            for step in state["schritte"]:
+                if dates.get(step["schritt_id"], step["datum"]) != step["datum"]:  # a new date starts without the old recheck
+                    db.execute("DELETE FROM rechecks WHERE story_id=? AND step_id=?", (row["id"], step["schritt_id"]))
             return self._answer(db, row["id"], "geaendert", wanted)
 
     def add_event(self, story_id, revision, key, event, step_id=None, relation=None, new_date=None, new_text=None, client=""):
@@ -565,7 +570,7 @@ class Store(Categories, Database):
 
     @staticmethod
     def _shown(row, state):
-        """What the page gets: no internal notes, no quoted passages, no search words of the editor's own."""
+        """What the page gets: no quoted passages. The search words are in it, they serve the search of the page."""
         out = {name: state[name] for name in FIELDS if name != "schritte"} | {"id": row["id"], "tag": day_of(state)}
         out["schritte"] = [{**{name: step[name] for name in ("datum", "von", "bis", "text", "stand", "fruehere_termine")},
                             "quellen": [{name: source[name] for name in ("url", "herausgeber", "veroeffentlicht_am")} for source in step["quellen"]]} for step in state["schritte"]]

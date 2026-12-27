@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .rl button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer}
 .rl :is(a,button,input):focus-visible{outline:3px solid var(--foc);outline-offset:2px}
 .rl svg{flex:none}
-.skip{position:absolute;left:16px;top:-80px;background:var(--ink);color:var(--top)!important;padding:10px 16px;z-index:9}
+.skip{position:absolute;left:16px;top:-200px;background:var(--ink);color:var(--top)!important;padding:10px 16px;z-index:9}
 .skip:focus{top:10px}
 .w{max-width:1240px;margin:0 auto;padding-inline:40px}
 .hero{background:var(--top);position:relative;z-index:1;overflow-x:clip}
@@ -62,7 +62,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .globe:active{cursor:grabbing}
 .globe canvas{position:absolute;inset:0;width:100%;height:100%}
 .pin{position:absolute!important;left:-14px;top:-14px;width:28px;height:28px;transition:opacity .3s}
-.pin :is(u,i,em){pointer-events:none}
+.pin :is(u,i){pointer-events:none}.pin.mute em{pointer-events:none}
 .pin i{position:absolute;inset:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px #05181bcc;transition:inset .2s}
 .rl .pin{--c:oklch(.83 .135 var(--h))}
 .pin u{position:absolute;inset:4px;border-radius:50%;border:2px solid var(--c);opacity:0;animation:ping 3.4s cubic-bezier(.1,.6,.3,1) infinite}
@@ -77,7 +77,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .pin:hover em,.pin.act em{text-decoration:underline;text-underline-offset:3px}
 .pin.sky i{box-shadow:none}
 .light .pin.sky{--c:oklch(.46 .125 var(--h))}
-.light .pin.sky em{color:var(--ink);text-shadow:none}
+.light .pin.sky em{color:var(--ink);text-shadow:0 0 3px var(--top),0 0 3px var(--top),0 0 4px var(--top),0 0 6px var(--top)}
 @keyframes ping{0%{transform:scale(.4);opacity:.95}
 70%,100%{transform:scale(2.3);opacity:0}}
 .tl{padding-block:34px 38px;position:relative;background:var(--top)}
@@ -229,6 +229,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .gr{background:repeating-linear-gradient(90deg,var(--fine) 0 1px,transparent 1px calc(100%/var(--n)*7))}
 .lb,.eg{display:none}
 .nm{display:flex;justify-content:space-between;gap:12px;position:absolute;inset:2px 0 auto;font-weight:600;line-height:24px}
+.nm>*{background:var(--top)}
 .nm small{text-shadow:0 0 3px var(--top),0 0 3px var(--top);font-weight:400;font-size:14px;color:var(--mut)}
 .r.on .nm{color:var(--c)}
 .tk{top:27px;height:16px}
@@ -261,3 +262,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .mr strong{font-weight:600;color:var(--ink)}
 .mr p{margin-bottom:6px}
 .end li small{color:var(--mut);font-size:15px;white-space:nowrap}
+
+.txt,.rl main{overflow-wrap:anywhere}.e b,.one h2,.dt p,.mr p{hyphens:auto;hyphenate-limit-chars:14 6 6}
+.lat,.day{display:grid;grid-template-columns:16px fit-content(170px) minmax(0,1fr);gap:0 14px}.lat>*,.day>*{grid-column:1/-1}.rl .ln{grid-template-columns:subgrid;gap:0 14px}.ln b{min-width:88px;overflow-wrap:break-word}
+@container (max-width:700px){.filtered :is(.r,.lane).dim{display:none!important}.lat,.day{gap:0 10px}.rl .ln{gap:0 10px}.lat,.day{grid-template-columns:16px fit-content(136px) minmax(0,1fr)}}
+@container (max-width:350px){.lat,.day{display:block}.rl .ln{grid-template-columns:16px minmax(0,1fr);gap:0 10px}}

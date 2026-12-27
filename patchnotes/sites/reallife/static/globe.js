@@ -3,7 +3,6 @@ import D3 from '/static/vendor/d3-geo.js';
 import { clamp } from './view.js';
 
 const FLY = 900, SIZE = 0.435, EDGE = 1.4; // flight in ms, radius per side length, how far from the middle a pin is still shown
-const SKY = [[0.06, 0.1], [0.93, 0.12], [0.06, 0.93], [0.94, 0.93], [0.06, 0.03], [0.93, 0.05], [0.06, 0.86], [0.94, 0.86]];
 const GRID = D3.geoGraticule().step([15, 15])();
 let world;
 
@@ -146,7 +145,11 @@ export class Globe {
     g.restore();
   }
   eye() { return [-this.rotation[0], -this.rotation[1]]; }
-  sky(item, size) { const n = this.items.filter((other) => other.sky).indexOf(item) % SKY.length; return [SKY[n][0] * size, SKY[n][1] * size]; }
+  /** Things in space stand in the four corners beside the globe, one below the other when there are more. */
+  sky(item, size) {
+    const n = this.items.filter((other) => other.sky).indexOf(item), row = Math.floor(n / 4), edge = (size < 480 ? 0.04 : 0.1) + row * 0.065;
+    return [size * (n % 2 ? 0.94 : 0.06), size * (n % 4 < 2 ? edge : 1 - edge)];
+  }
 
   /** Pins and names follow the globe. A name takes the first free place around its pin, and is left out if there is none. */
   place(size) {

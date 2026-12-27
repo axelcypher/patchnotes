@@ -95,6 +95,7 @@ def number(name, value, low, high=2**53):
 class Database:
     """One SQLite file. SCHEMA is a list of scripts, one per version, only ever extended at the end."""
     SCHEMA = []
+    MARK = 0  # says in the file which site it belongs to; files from before the marks have 0 and belong to the team site
 
     def _functions(self, db):
         """Extra SQL functions of a site."""
@@ -107,6 +108,10 @@ class Database:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > len(self.SCHEMA):
                 raise RuntimeError(f"The database is newer (schema {version}) than this version (schema {len(self.SCHEMA)})")
+            mark = db.execute("PRAGMA application_id").fetchone()[0]
+            if mark != self.MARK and (mark or version):
+                raise RuntimeError("The database belongs to another site; check SITE and DATABASE_PATH")
+            db.execute(f"PRAGMA application_id={self.MARK}")
             for number, script in enumerate(self.SCHEMA[version:], version + 1):
                 for statement in script.split(";"):
                     if statement.strip():
