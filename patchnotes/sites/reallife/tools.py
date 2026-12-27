@@ -52,6 +52,7 @@ STATE = {"type": "string", "enum": list(STATUS), "description": "entwurf, pruefu
 WHY = {"type": MAYBE, "maxLength": LIMITS["pruefgrund"], "description": f"What has to be checked, at most {LIMITS['pruefgrund']} characters; only with status pruefung"}
 ENTRY = schema({"client_request_id": REQUEST, **FIELDS, "status": STATE, "pruefgrund": WHY}, ["client_request_id", "titel", "kurzname", "art", "kategorie", "text", "schritte", "status"])
 HUE = {"type": "integer", "minimum": 0, "maximum": 359, "description": "Hue in degrees; the page derives the colours for dark and light"}
+RANK = {"type": ["integer", "null"], "minimum": 1, "maximum": 99, "description": "Place on the page: categories with a rang come first, 1 at the top. null: by the newest story again"}
 SYMBOL = {"type": "string", "enum": list(SYMBOLS)}
 
 
@@ -110,8 +111,8 @@ TOOLS = {
                         lambda s, a: page_of(s.categories(), a, "kategorien") | {"symbole": SYMBOLS}),
     "create_category": ("Add a category if none of the existing ones fits", schema({"name": text("Name", maxLength=40), "farbton": HUE, "symbol": SYMBOL}, ["name", "farbton", "symbol"]), ADD,
                         lambda s, a: s.add_category(a["name"], a["farbton"], a["symbol"])),
-    "update_category": ("Change name, hue or symbol of a category", schema({"name": text("Present name"), "neuer_name": text("New name", maxLength=40), "farbton": HUE, "symbol": SYMBOL}, ["name"]), CHANGE,
-                        lambda s, a: s.change_category(a["name"], a.get("neuer_name"), a.get("farbton"), a.get("symbol"))),
+    "update_category": ("Change name, hue, symbol or place of a category", schema({"name": text("Present name"), "neuer_name": text("New name", maxLength=40), "farbton": HUE, "symbol": SYMBOL, "rang": RANK}, ["name"]), CHANGE,
+                        lambda s, a: s.change_category(a["name"], a.get("neuer_name"), a.get("farbton"), a.get("symbol"), a.get("rang", ...))),
     "get_reviews": ("Reviews that are waiting (offen), have a question (rueckfrage) or were approved (freigegeben) and not acknowledged yet", schema(PAGING), READ,
                     lambda s, a: page_of(s.reviews(), a, "pruefungen")),
     "ack_review": ("Acknowledge a decided review; it leaves the list, the story does not change", schema({"review_id": {"type": "integer", "minimum": 1}}, ["review_id"]), ADD,
