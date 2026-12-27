@@ -87,6 +87,8 @@ def web_address(name, value, limit=600):
 
 
 def number(name, value, low, high=2**53):
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 17:
+        value = int(value)  # clients that do not know a field's type yet send the digits as text
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise Invalid(f"{name} must be a whole number from {low}" + (f" to {high}" if high < 2**53 else ""))
     return value
