@@ -1,30 +1,11 @@
 // The page: one window of 15 days from /api/window, filtered in the browser; the search asks the server.
 // Nothing is inserted as HTML, all texts go in as text nodes.
+import { DOWN, LEFT, RIGHT, dayFrom, el, fmt, getJson, icon, money, shift, tokens } from './lib.js';
+
 const SPAN = 15, FIRST = 40, PAGE = 60;
 const ICONS = { plus: 'M8 2v12M2 8h12', swap: 'M2 6h11l-3-3M14 10H3l3 3', check: 'M2 8.500l4 4 8-9', flag: 'M4 15V2h9l-2.500 3.500L13 9H4', dot: 'M8 5a3 3 0 1 0 .01 0' };
-const LEFT = 'M10 3L5 8l5 5', RIGHT = 'M6 3l5 5-5 5', DOWN = 'M3 6l5 5 5-5';
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (name === 'on') node.addEventListener('click', value);
-    else if (value !== null && value !== undefined && value !== false) node.setAttribute(name, value);
-  }
-  node.append(...kids.flat().filter((kid) => kid || kid === 0));
-  return node;
-};
-const icon = (path, label, cls) => {
-  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), shape = document.createElementNS(NS, 'path');
-  const set = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }), ...(cls ? { class: cls } : {}) };
-  for (const [name, value] of Object.entries(set)) svg.setAttribute(name, value);
-  shape.setAttribute('d', path); svg.append(shape);
-  return svg;
-};
 
-// Calendar days are plain strings (YYYY-MM-DD); UTC only does the arithmetic.
-const asDate = (day) => new Date(day + 'T00:00:00Z');
-const shift = (day, by) => { const date = asDate(day); date.setUTCDate(date.getUTCDate() + by); return date.toISOString().slice(0, 10); };
-const fmt = (day, options) => new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', ...options }).format(asDate(day));
 const year = (day) => (day.slice(0, 4) === data.today.slice(0, 4) ? {} : { year: 'numeric' });
 const long = (day) => fmt(day, { day: 'numeric', month: 'long', ...year(day) });
 const short = (day) => fmt(day, { day: 'numeric', month: 'numeric', ...year(day) });
@@ -32,28 +13,47 @@ const steps = (count) => (count === 1 ? '1 Schritt' : `${count.toLocaleString('d
 const join = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} und ${list.at(-1)}` : list.join(''));
 
 let data = null, found = null, loadedFor = null, request = 0;
-const state = { team: 0, kind: '', day: '', end: '', q: '', entry: 0 };
+const state = { team: 0, kind: '', day: '', end: '', q: '', thread: '', entry: 0 }; // thread: the id of a session
 const openRows = new Map(), openDays = new Set();
-let showAll = false, mark = 0;
+let showAll = false, mark = 0, loading = 0; // loading: what somebody asked for; a refresh must not get ahead of it
 
 const readUrl = () => {
-  const params = new URLSearchParams(location.search), day = (name) => (/^\d{4}-\d\d-\d\d$/.test(params.get(name) ?? '') ? params.get(name) : '');
-  Object.assign(state, { team: Number(params.get('team')) || 0, kind: params.get('art') ?? '', day: day('tag'), end: day('bis'), q: params.get('suche') ?? '', entry: Number(params.get('eintrag')) || 0 });
+  const params = new URLSearchParams(location.search), day = (name) => dayFrom(params, name);
+  Object.assign(state, { team: Number(params.get('team')) || 0, kind: params.get('art') ?? '', day: day('tag'), end: day('bis'), q: params.get('suche') ?? '', thread: params.get('thread') ?? '', entry: Number(params.get('eintrag')) || 0 });
 };
 const writeUrl = (replace) => {
   const params = new URLSearchParams();
-  for (const [name, value] of Object.entries({ team: state.team, art: state.kind, tag: state.day, bis: state.end, suche: state.q, eintrag: state.entry })) if (value) params.set(name, value);
+  for (const [name, value] of Object.entries({ team: state.team, art: state.kind, tag: state.day, bis: state.end, suche: state.q, thread: state.thread, eintrag: state.entry })) if (value) params.set(name, value);
   const url = params.size ? `?${params}` : location.pathname;
   if (replace) history.replaceState(null, '', url); else history.pushState(null, '', url);
 };
-const getJson = async (url) => {
-  // A login proxy in front answers with a redirect to its login page once the session has ended.
-  const response = await fetch(url, { redirect: 'manual' });
-  if (response.type === 'opaqueredirect') throw new Error('Die Anmeldung ist abgelaufen. Bitte die Seite neu laden.');
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || response.statusText);
-  return body;
-};
+// The usage comes after the entries, only for those on show, and stays away quietly if it cannot be read.
+const counted = 'usage' in document.documentElement.dataset, usage = new Map();
+const together = (used) => (used.together > 1 ? ` für ${used.together} Schritte` : '');
+async function loadUsage() {
+  const wanted = [...document.querySelectorAll('[data-entry]')].map((node) => node.dataset.entry).filter((id) => !usage.has(id));
+  wanted.forEach((id) => usage.set(id, undefined));
+  for (let at = 0; at < wanted.length; at += 50) {
+    const ids = wanted.slice(at, at + 50);
+    try {
+      for (const [id, used] of Object.entries(await getJson(`/api/usage/entries?ids=${ids}`))) usage.set(id, used);
+    } catch {
+      wanted.slice(at).forEach((id) => usage.delete(id));
+      return;
+    }
+    for (const node of document.querySelectorAll('[data-entry]')) if (ids.includes(node.dataset.entry)) showUsage(node);
+  }
+}
+function showUsage(node) {
+  const used = usage.get(node.dataset.entry);
+  const label = node.querySelector('.use'), detail = node.querySelector('.used');
+  if (!used) {
+    if (detail && used === null && 'session' in node.dataset) detail.textContent = 'Seit dem vorigen Eintrag kein Verbrauch gezählt';
+    return;
+  }
+  label.textContent = `${label.dataset.gap}${money(used.cost_usd)}${together(used)}`;
+  if (detail) detail.textContent = `Verbrauch ${money(used.cost_usd)}${together(used)} zum Listenpreis, ${tokens(used)}, ${used.since ? 'seit dem vorigen Eintrag des Threads' : 'seit Beginn des Threads'}`;
+}
 
 const kindOf = (key) => data.kinds[key] ?? { label: key, icon: 'dot' };
 const color = (id) => `c${Math.max(0, data.teams.findIndex((team) => team.id === id)) % 10}`;
@@ -62,7 +62,7 @@ const okKind = (entry) => !state.kind || entry.kind === state.kind;
 const okDay = (entry) => !state.day || entry.day === state.day;
 
 async function change(next, { replace = false } = {}) {
-  Object.assign(state, { entry: 0 }, next);
+  Object.assign(state, { entry: 0 }, 'day' in next || 'end' in next ? { thread: '' } : {}, next);
   if ('team' in next || 'kind' in next || 'end' in next || 'day' in next) showAll = false;
   writeUrl(replace);
   await load();
@@ -74,7 +74,10 @@ const pickDay = (day) => {
 };
 const endFor = (day) => (day >= data.today ? '' : day);
 
+const searching = () => state.q || state.thread;
+
 async function load({ quiet = false } = {}) {
+  if (!quiet) loading += 1;
   const mine = ++request;
   try {
     let linked = null;
@@ -86,13 +89,13 @@ async function load({ quiet = false } = {}) {
       }
     }
     // A chosen day is always inside the window, also after the back button or with a link.
-    if (state.day && !state.q && (state.end ? state.day > state.end || state.day <= shift(state.end, -SPAN) : !data || state.day <= shift(data.today, -SPAN))) state.end = shift(state.day, 3);
+    if (state.day && !searching() && (state.end ? state.day > state.end || state.day <= shift(state.end, -SPAN) : !data || state.day <= shift(data.today, -SPAN))) state.end = shift(state.day, 3);
     const url = `/api/window?days=${SPAN}${state.end ? `&end=${state.end}` : ''}`;
     let next = data;
     if (quiet || loadedFor !== url) next = await getJson(url);
     let hits = null;
-    if (state.q) {
-      const params = new URLSearchParams({ q: state.q, limit: quiet && found ? Math.min(200, Math.max(PAGE, found.entries.length)) : PAGE });
+    if (searching()) {
+      const params = new URLSearchParams({ q: state.q, ...(state.thread ? { thread: state.thread } : {}), limit: quiet && found ? Math.min(200, Math.max(PAGE, found.entries.length)) : PAGE });
       const team = next.teams.find(({ id }) => id === state.team);
       if (team) params.set('team', team.name);
       if (state.kind && next.kinds[state.kind]) params.set('kind', state.kind);
@@ -108,6 +111,8 @@ async function load({ quiet = false } = {}) {
     if (linked && !quiet) document.querySelector('.hl')?.scrollIntoView({ block: 'center' });
   } catch (error) {
     if (mine === request && !quiet) message('Das hat nicht geklappt', `Die Einträge konnten nicht geladen werden (${error.message}).`, false, true);
+  } finally {
+    if (!quiet) loading -= 1;
   }
 }
 function message(title, text, keep, retry) {
@@ -118,6 +123,7 @@ function message(title, text, keep, retry) {
 function render() {
   const focus = document.activeElement?.dataset?.k;
   range(); intro(); matrix(); filters(); now(); list();
+  if (counted) loadUsage();
   if (focus) (document.querySelector(`[data-k="${CSS.escape(focus)}"]`) ?? $('list')).focus({ preventScroll: true });
 }
 
@@ -129,6 +135,10 @@ function range() {
 }
 
 function intro() {
+  if (found && state.thread) {
+    $('intro').replaceChildren(el('h1', {}, found.entries[0]?.agent || 'Thread'), el('p', {}, `${steps(found.total)} aus diesem Thread${state.q ? `, in denen „${state.q}“ steht` : ''}, die neuesten zuerst.`));
+    return;
+  }
   if (found) { $('intro').replaceChildren(el('h1', {}, 'Suche'), el('p', {}, `„${state.q}“ steht in ${found.total === 1 ? 'einem Schritt' : `${found.total.toLocaleString('de-DE')} Schritten`}, gesucht über alle Tage, die neuesten zuerst.`)); return; }
   const team = data.teams.find(({ id }) => id === state.team);
   const latest = data.entries.filter(okTeam)[0]?.day, shown = state.day || latest || data.last;
@@ -181,7 +191,7 @@ function now() {
   const step = (by, label, path, off) => el('button', { class: 'ib', type: 'button', 'aria-label': label, 'data-k': `step${by}`, disabled: off ? '' : null, on: () => pickDay(shift(state.day, by)) }, icon(path));
   $('now').replaceChildren(el('div', { class: 'now' }, el('span', {}, found ? [`${count.toLocaleString('de-DE')} Treffer`, ...parts].join(', ') : `${parts.join(', ')}: ${steps(count)}`),
     state.day && !found && el('div', {}, step(-1, 'Einen Tag zurück', LEFT), step(1, 'Einen Tag weiter', RIGHT, state.day >= data.today)),
-    el('button', { class: 'lnk', type: 'button', 'data-k': 'reset', on: () => { $('search').value = ''; change({ team: 0, kind: '', day: '', q: '' }); } }, 'Aufheben')));
+    el('button', { class: 'lnk', type: 'button', 'data-k': 'reset', on: () => { $('search').value = ''; change({ team: 0, kind: '', day: '', q: '', thread: '' }); } }, 'Aufheben')));
 }
 
 function list() {
@@ -200,14 +210,14 @@ function list() {
   }
   box.replaceChildren(...shown.map((day) => section(day, entries.filter((entry) => entry.day === day))));
   const rest = days.slice(shown.length);
-  if (rest.length) box.append(el('div', { class: 'more' }, el('button', { class: 'lnk', type: 'button', on: () => { showAll = true; list(); } }, `${rest.length > 1 ? `${long(rest.at(-1))} bis ${long(rest[0])}` : long(rest[0])} zeigen, ${steps(entries.filter((entry) => rest.includes(entry.day)).length)}`)));
+  if (rest.length) box.append(el('div', { class: 'more' }, el('button', { class: 'lnk', type: 'button', on: () => { showAll = true; render(); } }, `${rest.length > 1 ? `${long(rest.at(-1))} bis ${long(rest[0])}` : long(rest[0])} zeigen, ${steps(entries.filter((entry) => rest.includes(entry.day)).length)}`)));
   else if (found) { if (found.entries.length < found.total) box.append(el('div', { class: 'more' }, el('button', { class: 'lnk', type: 'button', on: moreHits }, `Weitere Treffer zeigen, noch ${found.total - found.entries.length}`))); }
   else if (!state.day) box.append(olderButton());
 }
 const olderButton = () => el('div', { class: 'more' }, data.older.count ? el('button', { class: 'lnk', type: 'button', on: async () => { await change({ end: shift(data.first, -1), day: '' }); scrollTo(0, 0); } }, `Frühere ${SPAN} Tage zeigen, davor liegen ${steps(data.older.count)}`) : el('p', { class: 'sub' }, 'Davor liegt nichts mehr.'));
 
 async function moreHits() {
-  const before = found, params = new URLSearchParams({ q: state.q, limit: PAGE, offset: found.entries.length });
+  const before = found, params = new URLSearchParams({ q: state.q, ...(state.thread ? { thread: state.thread } : {}), limit: PAGE, offset: found.entries.length });
   const team = data.teams.find(({ id }) => id === state.team);
   if (team) params.set('team', team.name);
   if (state.kind) params.set('kind', state.kind);
@@ -215,7 +225,7 @@ async function moreHits() {
   if (!next || found !== before) return;
   const known = new Set(found.entries.map(({ id }) => id));
   found = { total: next.total, entries: [...found.entries, ...next.entries.filter(({ id }) => !known.has(id))] };
-  list();
+  render();
 }
 
 function section(day, entries) {
@@ -230,12 +240,16 @@ function section(day, entries) {
 function row(entry, open) {
   const kind = kindOf(entry.kind);
   const toggle = () => { openRows.set(entry.id, !open); render(); };
+  const used = counted && entry.at;
   const note = [entry.time && `${entry.time} Uhr`, entry.topic, entry.agent].filter(Boolean).join(' · ');
-  return el('div', { class: `it${mark === entry.id ? ' hl' : ''}` },
-    el('button', { class: 'e', type: 'button', 'aria-expanded': String(open), 'data-k': `row${entry.id}`, on: toggle }, icon(ICONS[kind.icon], kind.label), el('span', {}, el('b', {}, entry.title), note && el('small', {}, note)), icon(DOWN, '', 'cv')),
+  const node = el('div', { class: `it${mark === entry.id ? ' hl' : ''}`, 'data-entry': used && entry.id, 'data-session': used && entry.session ? 'yes' : null },
+    el('button', { class: 'e', type: 'button', 'aria-expanded': String(open), 'data-k': `row${entry.id}`, on: toggle }, icon(ICONS[kind.icon], kind.label), el('span', {}, el('b', {}, entry.title), (note || used) && el('small', {}, note, used && el('span', { class: 'use', 'data-gap': note ? ' · ' : '' }))), icon(DOWN, '', 'cv')),
     open && el('div', { class: 'dt' }, entry.text && el('p', {}, entry.text),
       entry.links.length > 0 && el('div', {}, entry.links.map((link) => el('a', { href: link.url, target: '_blank', rel: 'noopener noreferrer' }, link.label))),
+      used && el('div', {}, el('span', { class: 'used' })),
       el('div', {}, el('span', {}, kind.label), entry.corrected && el('span', {}, 'nachträglich berichtigt'), el('a', { href: `?eintrag=${entry.id}` }, 'Link zum Eintrag'))));
+  if (used) showUsage(node);
+  return node;
 }
 
 let typing;
@@ -243,12 +257,13 @@ $('search').addEventListener('input', () => { clearTimeout(typing); typing = set
   const q = $('search').value.trim().split(/\s+/).slice(0, 12).join(' ');
   if (q !== state.q) change({ q, day: '' }, { replace: Boolean(state.q && q) }); // the first letter is a step of its own for the back button
 }, 250); });
-$('theme').addEventListener('click', () => {
-  const light = document.documentElement.classList.toggle('light');
-  try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch { /* stays for this visit */ }
-});
 addEventListener('popstate', () => { readUrl(); $('search').value = state.q; load(); });
-const refresh = () => { if (!document.hidden && data) load({ quiet: true }); };
+const refresh = () => {
+  if (document.hidden || !data || loading) return;
+  const fresh = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  for (const [id, used] of usage) if (!used || used.until > fresh) usage.delete(id); // the count comes in a little later than the entry
+  load({ quiet: true }).then(() => counted && loadUsage());
+};
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60 * 1000);
 readUrl();
