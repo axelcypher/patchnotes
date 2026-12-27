@@ -13,4 +13,5 @@ requirements-dev.txt
 .pytest_cache
 .github
 docs
+scripts
 seed*.json

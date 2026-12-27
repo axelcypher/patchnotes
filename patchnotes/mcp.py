@@ -2,7 +2,7 @@
 
 This is the protocol; the tools come from the site. A tool is (description, input schema, hints, run) with
 run(store, arguments). Every call needs `Authorization: Bearer <API_KEY>`. Without a configured key the endpoint
-does not exist. With ALLOWED_CLIENTS only the clients that a gateway in front names get in.
+does not exist.
 """
 import hmac
 import json
@@ -136,9 +136,6 @@ def mcp():
     given = request.headers.get("Authorization", "")
     if not hmac.compare_digest(given.encode(), f"Bearer {key}".encode()):
         return jsonify(error="Missing or wrong key"), 401, {"WWW-Authenticate": "Bearer"}
-    allowed = current_app.config["ALLOWED_CLIENTS"]
-    if allowed and client() not in allowed:
-        return jsonify(error="This client has no access"), 403
     if request.method != "POST":  # no sessions and no server-sent events
         return Response(status=405, headers={"Allow": "POST"})
     try:

@@ -25,8 +25,6 @@ def load():
     key = secret("API_KEY").strip()
     if key and len(key) < MIN_KEY_LENGTH:
         raise RuntimeError(f"API_KEY is too short, it needs at least {MIN_KEY_LENGTH} characters")
-    if setting("ALLOWED_CLIENTS") and not setting("CLIENT_HEADER"):
-        raise RuntimeError("ALLOWED_CLIENTS needs CLIENT_HEADER, the header in which the gateway names the client")
     return {
         "SITE": setting("SITE") or "team",
         "APP_NAME": setting("APP_NAME"),
@@ -36,6 +34,5 @@ def load():
         "TZ": tz,
         "CLIENT_HEADER": setting("CLIENT_HEADER"),
         "WRITING_RULES": setting("WRITING_RULES"),
-        "ALLOWED_CLIENTS": names(setting("ALLOWED_CLIENTS")),
         "API_KEY": key,
     }
