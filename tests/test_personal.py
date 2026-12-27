@@ -1,5 +1,9 @@
 """The personal site. All data is invented."""
+import json
 import logging
+import shutil
+import subprocess
+import threading
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -7,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from patchnotes import create_app
+from patchnotes.sites import personal
 from patchnotes.sites.personal.store import Store
 
 KEY, ZONE = "k" * 40, ZoneInfo("Europe/Berlin")
@@ -195,9 +200,73 @@ def test_the_person_decides_on_the_page(client):
     assert send(revision=2, status="offen", zuruecknehmen=True).json["manuell_gesetzt"] == []
     assert client.post("/api/status", data="id=1", content_type="application/x-www-form-urlencoded").status_code == 403
     assert client.post("/api/status", json={"id": 1}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    for wrong in ([], {"id": "x"}, {"id": 1, "revision": 3, "status": ["offen"]}):
+    for wrong in ([], {"id": "x"}, {"id": 1, "revision": 3}, {"id": 1, "revision": 3, "status": False}, {"id": 1, "revision": 3, "status": ["offen"]},
+                  {"id": 1, "revision": 3, "status": "offen", "zuruecknehmen": "true"}):
         assert client.post("/api/status", json=wrong).status_code == 400
+    assert client.post("/api/status", data="[" * 200000, content_type="application/json").status_code == 400
+    assert get(client)["revision"] == 3
     assert client.get("/").status_code == 200 and "app.js" in client.get("/").text
+
+
+def test_an_undo_keeps_the_protection_that_was_there(client):
+    call(client, "upsert_item", **matter())
+    call(client, "set_status", id=1, revision=1, status="wartet", manuell=True)
+    send = lambda **data: client.post("/api/status", json={"id": 1, **data})  # noqa: E731
+    send(revision=2, status="erledigt")
+    assert client.get("/api/matters").json["vorgaenge"][0]["geschuetzt"]
+    assert send(revision=3, status="wartet", zuruecknehmen=False).json["manuell_gesetzt"] == ["status", "zurueckgestellt_bis"]
+
+
+def test_the_page_reads_one_moment(client):
+    store, stop, failed = client.application.extensions["store"], threading.Event(), []
+
+    def write():
+        for n in range(150):
+            store.upsert(matter(n))
+        stop.set()
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    while not stop.is_set():
+        try:
+            store.matters()
+        except KeyError as error:
+            failed.append(error)
+    writer.join()
+    assert not failed
+
+
+def test_no_client_can_pass_as_the_person(client):
+    call(client, "upsert_item", who="seite", **matter())
+    assert client.get("/api/matters").json["vorgaenge"][0]["verlauf"][0]["client"] == ""
+
+
+def test_client_names(monkeypatch):
+    monkeypatch.setenv("CLIENT_NAMES", "importer: Assistant, other:Helper")
+    assert personal.settings() == {"CLIENT_NAMES": {"importer": "Assistant", "other": "Helper"}}
+    monkeypatch.setenv("CLIENT_NAMES", "importer")
+    with pytest.raises(RuntimeError):
+        personal.settings()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_what_the_page_draws(client, clock, tmp_path):
+    client.application.config["CLIENT_NAMES"] = {"importer": "Assistant"}
+    call(client, "upsert_item", **matter(betrag="34", waehrung="USD", handlungsfrist="2027-02-08", wiederholung="FREQ=MONTHLY;INTERVAL=ABC"))
+    call(client, "correct_item", id=1, revision=1, betrag="38", waehrung="EUR")
+    client.post("/api/status", json={"id": 1, "revision": 2, "status": "erledigt"})
+    client.post("/api/status", json={"id": 1, "revision": 3, "status": "offen", "zuruecknehmen": True})
+    data = client.get("/api/matters").json
+    data["vorgaenge"][0]["verlauf"][0]["client"] = "constructor"  # a name every object knows
+    source = Path(personal.__file__).parent / "static" / "view.js"
+    (tmp_path / "view.mjs").write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "run.mjs").write_text("""import { readFileSync } from 'node:fs'; import { prepare } from './view.mjs';
+        const { items: [item], figures, fuses } = prepare(JSON.parse(readFileSync(0, 'utf8')));
+        console.log(JSON.stringify({ steps: item.steps, state: item.state, note: item.amountNote, who: item.who, fuses: fuses.length, figures }));""")
+    shown = json.loads(subprocess.run(["node", tmp_path / "run.mjs"], input=json.dumps(data), capture_output=True, text=True, check=True).stdout)
+    assert [step["text"] for step in shown["steps"]] == ["Betrag", "Aufgenommen"]  # done and taken back again leaves no trace on the page
+    assert "$" in shown["steps"][0]["from"] and "€" in shown["steps"][0]["to"] and shown["steps"][1]["by"] == "constructor"
+    assert shown["state"] == "open" and shown["note"] == "regelmäßig"
 
 
 def test_categories(client):

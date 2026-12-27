@@ -29,6 +29,7 @@ MONEY = {"betrag", "waehrung"}
 FREE = {"externer_schluessel", "zuletzt_geprueft"}  # bookkeeping of the import, never protected
 MAX_SOURCES = 40
 LAST_YEAR = 2199
+PERSON = "seite"  # how the history names a change made on the page; no client may call itself that
 
 SCHEMA = [CATEGORIES + """;
     CREATE TABLE items (
@@ -410,6 +411,7 @@ class Store(Categories, Database):
         """Everything the page shows. The history says per change who made it and whether it was the word of the person."""
         now, out = self.now(), []
         with self._open() as db:
+            db.execute("BEGIN")  # items and history of the same moment
             names, history = self._names(db), {}
             for row in db.execute("SELECT * FROM history ORDER BY item_id, revision"):
                 history.setdefault(row["item_id"], []).append(row)
@@ -421,7 +423,8 @@ class Store(Categories, Database):
                     closed = None if after["status"] not in DONE else closed if before and before["status"] == after["status"] else old["saved_at"]
                     if not before or fields:
                         shown = {name: [before[name], after[name]] for name in fields if name not in ("quellen", "fakten", "kategorie", "humor")}
-                        steps.append({"am": self._local(old["saved_at"]), "client": old["client"], "von_hand": bool(set(fields) & set(after["manuell"])), "neu": not before, "felder": fields, "werte": shown})
+                        steps.append({"am": self._local(old["saved_at"]), "client": old["client"], "von_hand": bool(set(fields) & set(after["manuell"])), "neu": not before, "felder": fields, "werte": shown,
+                                      "waehrung": [(before or after)["waehrung"], after["waehrung"]]})
                     before = after
                 shown = {name: state[name] for name in FIELDS if name not in ("externer_schluessel", "quellen")}
                 out.append({"id": row["id"], "revision": row["revision"], **shown, "wartet_noch": self._waits(state, now), "ueberfaellig": self._overdue(state, now), "geschuetzt": "status" in state["manuell"],

@@ -28,7 +28,8 @@ class App extends Component {
   async ask(path, body) {
     const answer = await fetch(path, { redirect: 'manual', ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
     if (answer.type === 'opaqueredirect' || answer.status === 401) throw new Error('Die Anmeldung ist abgelaufen. Bitte die Seite neu laden.'); // the login in front of the page
-    if (!answer.ok) throw Object.assign(new Error(answer.status < 500 ? 'Der Vorgang wurde inzwischen geändert. Bitte noch einmal versuchen.' : 'Der Server meldet einen Fehler.'), { stale: answer.status < 500 });
+    const stale = answer.status === 400 || answer.status === 404; // someone else was faster
+    if (!answer.ok) throw Object.assign(new Error(stale ? 'Der Vorgang wurde inzwischen geändert. Bitte noch einmal versuchen.' : answer.status === 403 ? 'Der Server hat die Änderung abgelehnt.' : 'Der Server meldet einen Fehler.'), { stale });
     return answer.json();
   }
   async load(quiet) {
@@ -39,22 +40,26 @@ class App extends Component {
       this.loaded = Date.now();
       document.title = `${document.body.dataset.name} ${data.title}`;
       this.setState({ data, error: '' });
+      return true;
     } catch (error) {
       if (wanted === this.wanted && !quiet) this.setState({ error: error instanceof TypeError ? 'Der Server ist nicht erreichbar.' : error.message });
+      return false;
     }
   }
   async set(item, status, until) {
     if (this.busy) return;
     this.busy = true;
+    const keys = document.activeElement?.matches(':focus-visible');
     clearTimeout(this.timer);
     this.setState({ put: 0, toast: null, cut: status === 'erledigt' ? item.id : 0 });
     try {
-      const wait = status === 'erledigt' && !calm() ? new Promise((done) => { setTimeout(done, 650); }) : null;
+      const wait = status === 'erledigt' && !calm() ? new Promise((done) => { setTimeout(done, 750); }) : null;
       const answer = await this.ask('/api/status', { id: item.id, revision: item.revision, status, ...(until && { zurueckgestellt_bis: `${until}T09:00` }) });
       await wait;
-      await this.load(true);
+      const fresh = await this.load(true);
       this.setState(({ open }) => ({ open: { ...open, [item.id]: false } }));
-      this.say(`${item.titel}: ${until ? `zurückgestellt bis ${this.state.data.short(until)}` : SAID[status]}`, { item, revision: answer.revision });
+      const past = until && item.due && !item.late && until > item.due.slice(0, 10) ? ', das ist nach der Frist' : '';
+      this.say(`${item.titel}: ${until ? `zurückgestellt bis ${this.state.data.short(until)}${past}` : SAID[status]}${fresh ? '' : '. Gespeichert, aber die Liste ließ sich nicht neu laden.'}`, { item, revision: answer.revision }, keys);
     } catch (error) { await this.failed(error); }
     this.busy = false;
     this.setState({ cut: 0 });
@@ -65,16 +70,21 @@ class App extends Component {
     try {
       await this.ask('/api/status', { id: item.id, revision, status: item.status, zuruecknehmen: !item.geschuetzt, ...(item.zurueckgestellt_bis && { zurueckgestellt_bis: item.zurueckgestellt_bis }) });
       await this.load(true);
+      document.querySelector(`#v-${item.id} button`)?.focus({ preventScroll: true });
     } catch (error) { await this.failed(error); }
   };
   async failed(error) {
     if (error.stale) await this.load(true);
     this.say(error instanceof TypeError ? 'Der Server ist nicht erreichbar. Nichts wurde geändert.' : error.message);
   }
-  say(text, undo) {
+  say(text, undo, focus) {
+    this.setState({ toast: { text, undo } }, () => focus && document.querySelector('.ts button')?.focus({ preventScroll: true }));
+    const hide = () => { if (document.querySelector('.ts button:focus-visible')) this.later(hide); else this.setState({ toast: null }); };
+    this.later(hide);
+  }
+  later(task) {
     clearTimeout(this.timer);
-    this.setState({ toast: { text, undo } });
-    this.timer = setTimeout(() => this.setState({ toast: null }), 9000);
+    this.timer = setTimeout(task, 9000);
   }
 
   // --- moving around
@@ -99,7 +109,7 @@ class App extends Component {
     if (error && !data) return html`<main class="sp"><div class="w msg"><h1>Das hat nicht geklappt</h1><p>${error}</p><${Text} onClick=${() => location.reload()}>Neu laden</${Text}></div></main>`;
     if (!data) return html`<main class="sp"><p class="w msg" role="status">Wird geladen …</p></main>`;
     return html`<div class="sp"><header class="hero"><div class="w">${this.intro(data)}${data.fuses.length > 0 && this.fuses(data)}</div></header>
-      ${data.items.length > 0 && html`<main class="w">${this.filters(data)}${this.groups(data)}${!this.state.q.trim() && html`${data.days.length > 0 && this.log(data)}${data.old.length > 0 && this.old(data)}`}
+      ${data.items.length > 0 && html`<main class="w">${this.filters(data)}${this.groups(data)}${!this.state.q.trim() && data.days.length > 0 && this.log(data)}${this.old(data)}
         <div class="ft">Etwas erledigt oder verschoben? Sag es einem Agenten, oder klapp den Vorgang auf.</div></main>`}
       <div class="ts" role="status">${toast && html`<div><span>${toast.text}</span>${toast.undo && html`<button type="button" onClick=${this.undo}>Rückgängig</button>`}</div>`}</div></div>`;
   }
@@ -108,12 +118,11 @@ class App extends Component {
         ${next && html`<button type="button" class="nx" onClick=${() => this.goto(next.id)}><span>Als Nächstes</span><b>${next.title}</b><em>${next.rel}</em></button>`}
         ${items.length > 0 && html`<p class="st">${stand}${fresh > 0 && html`<button type="button" class="nl2" onClick=${this.changes}>${count(fresh, 'Änderung', 'Änderungen')} seit gestern</button>`}</p>`}</div></div>
       ${!document.querySelector('.pl') && html`<${Text} on="lnk th" onClick=${this.theme}>Helles oder dunkles Design</${Text}>`}
-      ${items.length > 0 && html`<div class="fig">${figures.map((figure) => html`<div class=${figure.cls}><strong class="num">${figure.n}</strong><span class="lg">${figure.text}</span><span class="kz">${figure.brief}</span></div>`)}</div>`}`;
+      ${items.length > 0 && html`<div class=${figures.some((figure) => String(figure.n).length > 8) ? 'fig big' : 'fig'}>${figures.map((figure) => html`<div class=${figure.cls}><strong class="num">${figure.n}</strong><span class="lg">${figure.text}</span><span class="kz">${figure.brief}</span></div>`)}</div>`}`;
   }
   fuses({ fuses, ticks, reach, beyond, dateless, fresh }) {
     const { all, cut } = this.state, few = fuses.slice(0, PHONE), has = (test) => (test(few) ? '' : 'oph'), shown = all ? fuses : fuses.slice(0, FUSES);
     const rest = [beyond > 0 && `${count(beyond, 'Vorgang liegt', 'Vorgänge liegen')} mehr als vier Wochen voraus.`, dateless > 0 && `${count(dateless, 'Vorgang hat', 'Vorgänge haben')} kein Datum.`].filter(Boolean).join(' ').replace(/Eine Vorgang/g, 'Ein Vorgang');
-    if (!fuses.some(({ item }) => this.hit(item))) return null;
     return html`<div class="fh"><h2>Zündschnüre</h2><div class="key" aria-hidden="true">
         <span><svg width="38" height="18" viewBox="0 0 38 18"><path d="M10 5.5h28v7H10z" fill="currentColor" opacity=".45"/><path d="M14 12.5l4-7h3l-4 7zM21 12.5l4-7h3l-4 7zM28 12.5l4-7h3l-4 7z" fill="currentColor"/><path d="M9 1v16M1 9h16M3.5 3.5l11 11M14.5 3.5l-11 11" stroke="currentColor" stroke-width="1.6"/></svg>läuft</span>
         <span><svg width="10" height="16"><rect x="1" width="8" height="16" rx="2" fill="currentColor"/></svg>Frist</span>
@@ -122,13 +131,13 @@ class App extends Component {
         ${fuses.some((fuse) => fuse.pause) && html`<span class=${has((list) => all || list.some((fuse) => fuse.pause))}><svg width="10" height="14"><path d="M2 0v14M8 0v14" stroke="currentColor" stroke-width="3"/></svg>Pause bis</span>`}
         ${fuses.some(({ item }) => item.state === 'wait') && html`<span class=${`wait ${has((list) => all || list.some(({ item }) => item.state === 'wait'))}`}><span class="rope kr"/>wartet, dann nachfragen</span>`}</div></div>
       <div class=${all ? 'fz' : 'fz sh'} style=${{ '--q': String(reach) }}><div class="ax" aria-hidden="true">${ticks.map((tick) => html`<i class=${tick.cls} style=${{ left: tick.x }}/><span class=${tick.cls} style=${{ left: tick.x }}>${tick.text}</span>`)}</div>
-        ${shown.filter(({ item }) => this.hit(item)).map((fuse, n) => this.fuse(fuse, n, cut))}</div>
+        ${shown.map((fuse, n) => this.fuse(fuse, n, cut))}</div>
       <div class="mr">${(fuses.length > PHONE) && html`<${Text} on=${fuses.length > FUSES ? 'lnk mb wide' : 'lnk mb'} aria-expanded=${all} onClick=${() => this.setState({ all: !all })}>${all ? 'Weniger anzeigen' : `Alle ${fuses.length} anzeigen`}</${Text}>`}${fresh > 0 && html`<${Text} on="lnk mb" onClick=${this.changes}>${count(fresh, 'Änderung', 'Änderungen')} seit gestern</${Text}>`}</div>
       ${rest && html`<p class="nb">${rest}</p>`}`;
   }
   fuse(fuse, n, cut) {
     const { item } = fuse;
-    return html`<button type="button" key=${item.id} class=${`fr ${item.tone}${!this.state.all && n >= PHONE ? ' mo' : ''}${item.state === 'open' ? '' : ' dim'}${cut === item.id ? ' cut' : ''}`} onClick=${() => this.goto(item.id)} aria-label=${fuse.label}><b>${item.titel}</b><span class="tr"><span class="nl" style=${{ left: fuse.now }}/>
+    return html`<button type="button" key=${item.id} class=${`fr ${item.tone}${!this.state.all && n >= PHONE ? ' mo' : ''}${item.state === 'open' ? '' : ' dim'}${cut === item.id ? ' cut' : ''}${this.hit(item) ? '' : ' off'}`} onClick=${() => this.goto(item.id)} aria-label=${fuse.label}><b>${item.titel}</b><span class="tr"><span class="nl" style=${{ left: fuse.now }}/>
       ${fuse.cross && html`<span class="over" style=${{ left: fuse.x, width: fuse.gone }}/><svg class="boom" style=${{ left: fuse.x }} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`}
       ${fuse.edge && html`<span class="over" style=${{ left: '0%', width: fuse.now }}/><span class="edge"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="3.4" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>${fuse.edge}<svg width="9" height="14" viewBox="0 0 9 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 12L4 2M5 12L8 2"/></svg></span>`}
       ${fuse.rest && html`<span class="rope" style=${{ left: fuse.now, width: fuse.left }}/><span class="cap" style=${{ left: fuse.cap }}/>`}
@@ -138,13 +147,15 @@ class App extends Component {
   filters({ listed, categories }) {
     const { tab, topic, q } = this.state, found = listed.filter((item) => this.hit(item)), here = found.filter(TABS[tab][1]);
     const topics = categories.map((category) => ({ ...category, n: here.filter((item) => item.kategorie === category.id).length })).filter((category) => category.n || category.id === topic).sort((a, b) => a.id - b.id);
-    return html`<div class="flt"><div class="row rt" role="group" aria-label="Nach Status filtern">${Object.entries(TABS).map(([key, [name, test]]) => html`<button type="button" aria-pressed=${tab === key} onClick=${() => this.setState({ tab: key, topic: 0 })}>${name} <small>${found.filter(test).length}</small></button>`)}</div>
+    return html`<div class="flt"><div class="row rt" role="group" aria-label="Nach Status filtern">${Object.entries(TABS).map(([key, [name, test]]) => html`<button type="button" aria-pressed=${tab === key} onClick=${() => this.setState({ tab: key })}>${name} <small>${found.filter(test).length}</small></button>`)}</div>
       <div class="se"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="M12 12l5 5"/></svg><input type="search" aria-label="Vorgänge durchsuchen" placeholder="Suchen" maxlength="100" autocomplete="off" value=${q} onInput=${(event) => this.setState({ q: event.target.value })}/>
+        ${q && html`<button type="button" class="x" aria-label="Suche löschen" onClick=${(event) => { event.currentTarget.parentNode.querySelector('input').focus(); this.setState({ q: '' }); }}><${Icon} d="M3 3l10 10M13 3L3 13"/></button>`}
         <select class="cs" aria-label="Kategorie" value=${String(topic || '')} onChange=${(event) => this.setState({ topic: Number(event.target.value) })}><option value="">Alle Kategorien</option>${topics.map((category) => html`<option value=${String(category.id)}>${category.name}</option>`)}</select></div>
       ${topics.length > 1 || topic ? html`<div class="row k" role="group" aria-label="Nach Kategorie filtern">${topics.map((category) => html`<button type="button" aria-pressed=${topic === category.id} onClick=${() => this.setState({ topic: topic === category.id ? 0 : category.id })}><${Icon} d=${SYMBOLS[category.symbol] || SYMBOLS.etikett} width=${1.5}/>${category.name} <small>${category.n}</small></button>`)}</div>` : ''}</div>`;
   }
-  groups({ listed, groups }) {
+  groups({ listed, groups, old }) {
     const { tab, topic, q } = this.state, list = listed.filter((item) => TABS[tab][1](item) && this.hit(item) && (!topic || item.kategorie === topic));
+    if (!list.length && q.trim() && old.some((entry) => entry.list.some((item) => this.hit(item)))) return html`<div class="no"><h2>Nur in älteren Patches gefunden</h2></div>`;
     if (!list.length) return html`<div class="no"><h2>${q.trim() ? `Nichts zu „${q.trim()}“` : 'Hier ist gerade nichts'}</h2>${(q || topic || tab !== 'now') && html`<${Text} onClick=${() => this.setState(CLEAN)}>${q ? 'Suche löschen' : 'Alles Aktuelle zeigen'}</${Text}>`}</div>`;
     return groups.map(([name, cls, sub, test]) => { const part = list.filter(test); return part.length > 0 && html`<section key=${name} class="grp"><div class=${cls}><h2>${name}</h2><p class="sub">${sub}</p></div><div>${part.map((item) => this.entry(item))}</div></section>`; });
   }
@@ -156,13 +167,13 @@ class App extends Component {
       <svg class=${open ? 'chev up' : 'chev'} width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>${open && this.detail(item)}</article>`;
   }
   detail(item) {
-    const { put, data } = this.state, asking = put === item.id;
+    const { put, data, cut } = this.state, asking = put === item.id;
     return html`<div class="dt"><div class="dc"><div><h3>Fakten</h3>${item.fakten.split(/\n+/).map((part) => html`<p>${part}</p>`)}</div>
         <div><h3>Verlauf</h3><ul class="hi">${item.steps.map((step) => html`<li><span>${data.short(step.at)}</span><span>${step.text} <${Step} of=${step}/> <small>${step.by}</small></span></li>`)}</ul></div></div>
       <div class="dc"><div><h3>Daten</h3><dl>${item.data.map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}</dl></div><div><h3>Quellen</h3><div class="src">${item.sources.map((source) => html`<${Source} of=${source}/>`)}</div></div></div>
-      <div class="act">${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'erledigt')}>Erledigt</${Text}><${Text} on="bt" aria-expanded=${asking} onClick=${() => this.setState({ put: asking ? 0 : item.id }, () => document.querySelector('.sz')?.scrollIntoView({ block: 'nearest', behavior: smooth() }))}>${item.state === 'snooze' ? 'Pause ändern' : 'Zurückstellen'}</${Text}>`}
-        ${item.state !== 'open' && html`<${Text} on="bt" onClick=${() => this.set(item, 'offen')}>${{ snooze: 'Jetzt zurückholen', wait: 'Wieder zu tun' }[item.state] || 'Wieder öffnen'}</${Text}>`}${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'verworfen')}>Verwerfen</${Text}>`}</div>
-      ${asking && html`<div class="sz"><p>${item.late ? 'Die Frist ist schon vorbei. Zurückstellen ändert daran nichts.' : `${item.due ? `Die Frist bleibt am ${data.full(item.due)}. ` : ''}Der Vorgang rückt so lange ans Ende der Liste und kommt um 09:00 zurück.`}</p>${data.options(item).map((option) => html`<${Text} onClick=${() => this.set(item, 'zurueckgestellt', option.day)}>${option.text}</${Text}>`)}
+      ${cut === item.id ? html`<div class="snip" aria-hidden="true"><i class="rope"/><i class="rope"/></div>` : html`<div class="act">${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'erledigt')}>Erledigt</${Text}><${Text} on="bt" aria-expanded=${asking} onClick=${() => this.setState({ put: asking ? 0 : item.id }, () => document.querySelector('.sz')?.scrollIntoView({ block: 'nearest', behavior: smooth() }))}>${item.state === 'snooze' ? 'Pause ändern' : 'Zurückstellen'}</${Text}>`}
+        ${item.state !== 'open' && html`<${Text} on="bt" onClick=${() => this.set(item, 'offen')}>${{ snooze: 'Jetzt zurückholen', wait: 'Wieder zu tun' }[item.state] || 'Wieder öffnen'}</${Text}>`}${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'verworfen')}>Verwerfen</${Text}>`}</div>`}
+      ${asking && html`<div class="sz"><p>${item.late ? 'Die Frist ist schon vorbei. Zurückstellen ändert daran nichts.' : `${item.due ? `Die Frist bleibt: ${data.full(item.due)}${item.due.includes('T') ? '.' : ''} ` : ''}Der Vorgang rückt so lange ans Ende der Liste und kommt um 09:00 zurück.`}</p>${data.options(item).map((option) => html`<${Text} onClick=${() => this.set(item, 'zurueckgestellt', option.day)}>${option.text}</${Text}>`)}
         <form onSubmit=${(event) => { event.preventDefault(); const day = event.currentTarget.elements.bis.value; if (day >= data.tomorrow) this.set(item, 'zurueckgestellt', day); }}><label>oder bis <input type="date" name="bis" required min=${data.tomorrow} max="2199-12-31"/></label><button type="submit" class="lnk">Zurückstellen</button></form></div>`}</div>`;
   }
   log({ days }) {
@@ -173,8 +184,9 @@ class App extends Component {
           ${shown.length < entry.steps.length && html`<${Text} onClick=${() => this.setState({ days: { ...whole, [entry.day]: true } })}>${entry.steps.length - shown.length} weitere anzeigen</${Text}>`}</div>`; })}${!older && days.length > 2 && html`<${Text} on="lnk mb" onClick=${() => this.setState({ older: true })}>Ältere Änderungen anzeigen</${Text}>`}</div></section>`;
   }
   old({ old, short }) {
-    const { months } = this.state;
-    return html`<section class="grp"><div><h2 class="t0">Ältere Patches</h2></div><div>${old.map((entry) => { const open = !!months[entry.name];
+    const { months, q } = this.state, found = old.map((entry) => ({ ...entry, list: entry.list.filter((item) => this.hit(item)) })).filter((entry) => entry.list.length);
+    if (!found.length) return null;
+    return html`<section class="grp"><div><h2 class="t0">Ältere Patches</h2></div><div>${found.map((entry) => { const open = !!q.trim() || !!months[entry.name];
       return html`<div class="old" key=${entry.name}><button type="button" aria-expanded=${open} onClick=${() => this.setState({ months: { ...months, [entry.name]: !open } })}><b>${entry.name}</b><span>${entry.text}</span></button>${open && html`<ul>${entry.list.map((item) => html`<li class=${item.tone}><${Icon} d=${CHANGES[item.state][1]} label=${CHANGES[item.state][0]}/><span>${item.titel} <small>${short(item.geschlossen)}${item.amount && `, ${item.amount}`}</small></span></li>`)}</ul>`}</div>`; })}</div></section>`;
   }
 }

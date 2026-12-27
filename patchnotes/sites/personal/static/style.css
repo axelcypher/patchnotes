@@ -21,7 +21,7 @@ body{margin:0}
 .fh h2{font-size:26px}
 .key{display:flex;flex-wrap:wrap;gap:2px 20px;color:var(--mut);font-size:15px}.key span{display:flex;align-items:center;gap:8px}
 .key .rope{width:26px;margin:0;opacity:.7;position:relative}.kr::after{content:"";position:absolute;right:-3px;top:-4px;width:8px;height:17px;border-radius:2px;background:var(--c)}.nl{display:none}.fz{position:relative;padding-bottom:40px}
-.sp .fr{display:grid;grid-template-columns:258px minmax(0,1fr) 152px;gap:0 20px;align-items:center;width:100%;height:39px;border-top:1px solid var(--line);position:relative;z-index:1}
+.sp .fr{display:grid;grid-template-columns:296px minmax(0,1fr) 152px;gap:0 20px;align-items:center;width:100%;height:39px;border-top:1px solid var(--line);position:relative;z-index:1}
 .fr:hover{background:var(--hov)}.fr:hover b{text-decoration:underline;text-underline-offset:4px}
 .fr b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fr em{font-style:normal;text-align:right;color:var(--c);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tr{position:relative;height:38px;display:block}
@@ -43,7 +43,7 @@ body{margin:0}
 @keyframes gl{50%{transform:scale(1.35);opacity:.12}}
 @keyframes pt{from{transform:translate(0,0);opacity:1}to{transform:translate(-9px,-12px);opacity:0}}
 .cut .rope{clip-path:polygon(0 0,calc(50% - 9px) 0,calc(50% - 4px) 100%,0 100%,0 0,calc(50% + 9px) 0,100% 0,100% 100%,calc(50% + 14px) 100%,calc(50% + 9px) 0);opacity:.6;transition:opacity .5s}.cut .sprk,.cut .over{opacity:0;transition:opacity .3s}
-.ax{position:absolute;inset:0 172px 0 278px;pointer-events:none}
+.ax{position:absolute;inset:0 172px 0 316px;pointer-events:none}
 .ax i{position:absolute;top:0;bottom:30px;width:1px;background:var(--line)}
 .ax span{position:absolute;bottom:4px;transform:translateX(-50%);font-size:15px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
 .ax i.now{width:2px;margin-left:-1px;background:var(--ink)}.ax span.now{color:var(--ink);font-weight:700}
@@ -59,7 +59,7 @@ body{margin:0}
 .en+.en{border-top:1px solid var(--line)}
 .eh{padding-block:8px}.en:first-child .eh{padding-top:0}
 
-.sp .eb{display:grid;grid-template-columns:minmax(0,1fr) 104px 190px 20px;gap:0 20px;padding-block:8px;align-items:start;width:100%}
+.sp .eb{display:grid;grid-template-columns:minmax(0,1fr) 124px 190px 20px;gap:0 20px;padding-block:11px;align-items:start;width:100%}
 .eb b{font-weight:600;font-size:19px;line-height:1.35;display:block}.eb:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 .eb .ac{display:block;text-wrap:pretty}.eb .hu:empty{display:none}.eb .hu{display:block;color:var(--mut);font-style:italic}
 .am{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;line-height:26px;white-space:nowrap}.am small,.dl small{display:block;font:400 15px/1.4 Barlow,sans-serif;color:var(--mut)}
@@ -88,7 +88,7 @@ body{margin:0}
 .sp .nl2{margin-left:18px;text-decoration:underline;text-underline-offset:4px;color:var(--ink)}.cs{display:none}.fig div>.kz{display:none}.old a{color:inherit;text-underline-offset:4px}.fz{--s:2;--r:33}.ax .k{display:none}
 @container (max-width:1080px){.sp .k{row-gap:0}.sp .fd{margin-bottom:18px!important}.fz{--s:-4;--r:39}.eb .ac{text-wrap:wrap}.sp .lk{margin-bottom:18px}.eb .tt{display:block;margin:0}.intro{grid-template-columns:minmax(0,1fr)}.grp{grid-template-columns:minmax(0,1fr)}.grp h2{padding:0}.sp .fr{grid-template-columns:178px minmax(0,1fr) 148px;gap:0 14px}.ax{inset:0 162px 0 192px}.fig{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px}.fig div{display:block}.fig div>span{display:block;font-size:15px}.num{font-size:29px}.flt{grid-template-columns:minmax(0,1fr)}.sp .eb{grid-template-columns:minmax(0,1fr) 84px 180px 20px;gap:0 14px}}
 @container (max-width:700px){.sp .oph{display:none}.sp .row.k,.sp .grp .sub{display:none}.wide{display:block}.sp .se{border-color:transparent}.sp .se:focus-within{border-color:var(--ink)}.sp .nl2{display:none}.mr{display:flex;justify-content:space-between;gap:16px}.sp .cs{display:block;font:inherit;font-size:16px;height:44px;max-width:158px;background:var(--bg);color:var(--ink);border:0;padding:0}.sp .rt{display:grid;grid-template-columns:auto auto auto;justify-content:space-between;gap:0 14px;overflow:visible;mask-image:none;margin-inline:0;padding-inline:0}.sp .nx b{order:3;flex-basis:100%}.w{padding-inline:20px}.intro{padding-block:22px 20px}.intro h1{font-size:50px}.lead{font-size:19px}
-.fig{display:grid;grid-template-columns:auto auto auto auto;justify-content:space-between;gap:0 12px;padding-block:4px 24px}.fig div{display:block}.sp .fig div>.lg{display:none}.sp .fig div>.kz{display:block;font-size:15px}.num{font-size:23px;white-space:nowrap}
+.fig{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 16px;padding-block:4px 24px}.fig div{display:block}.sp .fig div>.lg{display:none}.sp .fig div>.kz{display:block;font-size:15px}.num{font-size:23px;white-space:nowrap}
 .sp .fr{grid-template-columns:minmax(0,1fr) auto;height:56px;align-content:center;gap:0 12px}.tr{grid-column:1/-1;grid-row:2;height:26px}.fr b,.fr em{line-height:22px;font-size:16px;background:var(--hb)}.fr b{justify-self:start;max-width:100%;padding-right:6px}.fr em{padding-left:6px}.sp .fr:hover{background:none}
 .ax{inset:0}.ax i.now{display:none}.nl{display:block;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}.sp .fz{--s:-3;--r:40}.sp .sh{--s:2;--r:var(--q)}.sh .ax .l{display:none}.sh .ax .k{display:block}.ax i{opacity:.7}.sp .ax i.now{opacity:1}.fz .fr{border-color:var(--line)}.kc{display:none}.eb .ac{text-wrap:wrap}.lk{display:flex;flex-wrap:wrap}.ax .x{display:none}
 .flt{grid-template-columns:minmax(0,1fr);padding-block:12px}.row{flex-wrap:nowrap;overflow-x:auto;gap:22px;margin-inline:-20px;padding-inline:20px 40px;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}.mo{display:none!important}.sp .mb{display:block;padding:0;margin:-6px 0 12px}.sp .fr .edge{font-size:14px}.cl{margin-top:8px}.sp .ts div{padding-inline:20px;justify-content:space-between}
@@ -115,8 +115,14 @@ html{scroll-padding-top:12px;-webkit-text-size-adjust:100%}
 .ts:empty{display:none}.ts div{min-height:52px}
 .sp .wide.mb{display:block;padding:0}
 .sp .th{padding:0}
-@container (max-width:1080px){.fig{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
-@container (max-width:700px){.fig{grid-template-columns:repeat(4,auto)}.sp .old>button{grid-template-columns:74px minmax(0,1fr)}.old ul{padding-left:0!important}.sp .nb{padding-bottom:20px}.eb .hu{display:block}.sp .cl.one .lnk{margin-bottom:20px}}
+@container (max-width:1080px) and (min-width:701px){.fig{display:flex;gap:12px 40px}}
+@container (max-width:700px){.sp .old>button{grid-template-columns:74px minmax(0,1fr)}.old ul{padding-left:0!important}.sp .nb{padding-bottom:20px}.eb .hu{display:block}.sp .cl.one .lnk{margin-bottom:20px}}
 
-.hi small,.cl small,.old small{margin-left:4px}
 .ts span{flex:1}.ts button{flex:none}.sz{scroll-margin-bottom:16px}
+.sp main{min-height:100vh}.fr.off{opacity:.3}
+.sp .se .x{display:grid;place-items:center;width:44px;height:44px;margin-right:-10px}
+.sp .tl{padding-block:4px}
+/* done: the fuse of the opened matter is cut where the person looks */
+.snip{grid-column:1/-1;display:flex;align-items:center;height:44px;color:var(--ok);--c:var(--ok)}.snip .rope{flex:1;margin:0;animation:sn .75s ease-in both}.snip .rope+.rope{--to:22px;--turn:3deg}
+@keyframes sn{0%,30%{transform:none;opacity:1}to{transform:translateX(var(--to,-22px)) rotate(var(--turn,-3deg));opacity:0}}
+@container (max-width:700px){.fig.big{display:grid;grid-template-columns:repeat(2,auto)}}@container (max-width:350px){.fig{display:grid;grid-template-columns:repeat(2,auto)}}

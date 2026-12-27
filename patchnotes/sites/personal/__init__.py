@@ -7,9 +7,8 @@ from .. import Site
 from ...config import setting
 from ...db import Invalid
 from . import tools
-from .store import Store
+from .store import PERSON, STATUS, Store
 
-PERSON = "seite"  # how the history names a change made on the page
 pages = Blueprint("personal", __name__, template_folder="templates", static_folder="static", static_url_path="/site")
 
 
@@ -39,11 +38,20 @@ def status():
     """A decision of the person. Only JSON from this page: a form on another site can send neither."""
     if not request.is_json or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
         abort(403)
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except RecursionError:
+        data = None
     if not isinstance(data, dict):
         raise Invalid("the body must be an object")
-    undo = data.get("zuruecknehmen") is True  # back to how it was, also without the protection a decision brings
-    return jsonify(current_app.extensions["store"].set_status(data.get("id"), data.get("revision"), data.get("status"), data.get("zurueckgestellt_bis"), not undo, undo, PERSON))
+    if data.get("status") not in STATUS:
+        raise Invalid(f"status must be one of: {', '.join(STATUS)}")
+    undo = data.get("zuruecknehmen", False)
+    if not isinstance(undo, bool):
+        raise Invalid("zuruecknehmen must be true or false")
+    # an undo goes back to how it was, also without the protection a decision brings
+    return jsonify(current_app.extensions["store"].set_status(data.get("id"), data.get("revision"), data.get("status"),
+                                                               data.get("zurueckgestellt_bis"), not undo, undo, PERSON))
 
 
 SITE = Site(
