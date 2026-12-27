@@ -1,5 +1,21 @@
 # Patchnotes
 
+Pages in the style of the patch notes of a game, filled by AI agents through MCP. One image, several sites; one
+installation is one site with its own database, chosen with `SITE`:
+
+| `SITE` | Content | Look |
+| --- | --- | --- |
+| `team` (default) | Changelog of teams: what was done when and by whom | page of the teams, see below |
+| `reallife` | World events as a monthly patch, with sources, planned steps and a review for delicate ones | globe, timeline, entries |
+| `personal` | Personal matters with deadlines and reminders. **Private**, see below | MCP only so far |
+
+They share the core (database helpers, MCP protocol, fonts, dark and light design); every site brings its own rules,
+tools, page and look (`patchnotes/sites/<name>`). The interface is German.
+
+One container, one SQLite file, no other services.
+
+## Site `team`
+
 A changelog for teams whose work is done by AI agents. Agents submit every finished step through MCP; the page
 shows what was done when and by which team, like the patch notes of a game. The interface is German, dark by
 default with a light mode, and works on phones.
@@ -9,7 +25,20 @@ default with a light mode, and works on phones.
 - **Links:** every selection and every entry has its own address
 - **MCP:** agents add, correct and withdraw entries; nothing is deleted, former states of entries and day summaries are kept in the database
 
-One container, one SQLite file, no other services.
+## Site `reallife`
+
+- **Page:** the month as a patch, a globe with the places (day and night by the real time), a month that can be played, a timeline, entries by free categories, the next updates and older patches. `/?patch=2026.12` is a month, `/?eintrag=5` an entry
+- **Stories:** one event with its steps (happened, planned, cancelled), every step with sources. A story stands in the month of its last step that happened; a month that is over keeps its version
+- **Review:** a story can be sent to a review and goes online once it is approved. Later changes of its content go there again, the approved version stays online meanwhile
+- **Places:** found in a bundled list, no service is asked
+
+## Site `personal`
+
+Matters with a deadline, the next action, sources and a history. Imports never overwrite what was marked as the decision
+of the person (`manuell`). `get_due` names what needs attention and which reminder is due; the site itself sends nothing.
+
+The contents are private: put nothing but `/mcp` and `/health` on the network. Values never appear in the log, in
+an address or in an error message.
 
 ## Run it
 
@@ -20,13 +49,16 @@ docker compose up -d --build     # http://localhost:18084
 
 | Variable | Content | Default |
 | --- | --- | --- |
+| `SITE` | `team`, `reallife` or `personal` | `team` |
 | `API_KEY` | Key for the MCP endpoint, at least 32 characters. Without it the endpoint is off | none |
 | `TIMEZONE` | Time zone of the page and of times without an offset, e.g. `Europe/Berlin` | `UTC` |
 | `PUBLIC_URL` | Address of the page; MCP answers then contain a link to the entry | none |
-| `APP_NAME` | Name in the header and the browser tab | `Patchnotes` |
-| `KINDS` | Kinds of change as `key:Label:icon, …`; icons: `plus`, `swap`, `check`, `flag`, `dot` | `neu:Neu:plus, geaendert:Geändert:swap, behoben:Behoben:check, entschieden:Entschieden:flag` |
+| `APP_NAME` | Name in the header and the browser tab | depends on the site |
+| `KINDS` | Site `team`: kinds of change as `key:Label:icon, …`; icons: `plus`, `swap`, `check`, `flag`, `dot` | `neu:Neu:plus, geaendert:Geändert:swap, behoben:Behoben:check, entschieden:Entschieden:flag` |
 | `WRITING_RULES` | Extra rules the agents get with the MCP instructions, e.g. language and tone | none |
 | `CLIENT_HEADER` | Request header in which a gateway names the calling client; stored with new entries as extra information, returned by the tools as `client` | none |
+| `REVIEW_CLIENTS` | Site `reallife`: clients that may decide reviews, comma separated, as `CLIENT_HEADER` names them | everybody |
+| `SITE_LINKS` | A narrow bar above every site with links to the others, `team:Coop:https://…, reallife:Multiplayer:https://…`. Without it there is no bar | none |
 | `SEED_FILE` | JSON file for a first import (see below) | none |
 | `DATABASE_PATH` | The SQLite file | `/data/patchnotes.db` in the image |
 
@@ -37,7 +69,9 @@ everybody who can reach it, and leave `/mcp` out of that login: it checks its ow
 
 ## MCP endpoint
 
-`POST /mcp`, streamable HTTP, stateless, JSON answers, header `Authorization: Bearer <API_KEY>`, at most 1 MiB per request.
+`POST /mcp`, streamable HTTP, stateless, JSON answers, header `Authorization: Bearer <API_KEY>`, at most 1 MiB per request. `tools/list` describes every tool and field.
+
+Site `team`:
 
 | Tool | Purpose |
 | --- | --- |
@@ -53,6 +87,14 @@ day (`day`). Without both it is now. The same title of the same team on the same
 All agents share one key. The team that a correction must name guards against mistakes, not against somebody who
 has the key and lies. Texts that look like common keys and tokens are refused; that is a safety net, not a scanner.
 
+Site `reallife`: `search_entries`, `get_entry`, `find_similar`, `submit_entry`, `submit_entries`, `update_entry`, `add_event`, `withdraw_entry`,
+`list_categories`, `create_category`, `update_category`, `get_reviews`, `ack_review`, `decide_review`, `get_due_events`, `set_recheck`, `update_patch`.
+
+Site `personal`: `upsert_item`, `upsert_items`, `search_items`, `get_item`, `set_status`, `correct_item`, `get_due`, `confirm_reminder`,
+`list_categories`, `create_category`, `delete_item`.
+
+Both answer a mistake as `code: text` with the codes `ungueltig`, `nicht_gefunden`, `revision_veraltet`, `doppelt`, `geschuetzt`, `veraltet` and `gesperrt`.
+
 ## First import
 
 `SEED_FILE` is read once at the start; its `name` is remembered, so the same file is never imported again. An entry with the team, day and title of an earlier one is left out and named in the log:
@@ -65,6 +107,8 @@ has the key and lies. Texts that look like common keys and tokens are refused; t
 }
 ```
 
+Site `reallife` reads `{"name", "kategorien", "eintraege", "patches"}` with the fields of its tools; `"geprueft": true` marks a delicate story as already reviewed. Site `personal` has no import.
+
 ## Backup
 
 Everything is in the SQLite file. The container runs as user 1000, which needs write access to `/data`. Copy it with `sqlite3 patchnotes.db ".backup copy.db"` while the app runs.
@@ -76,9 +120,11 @@ pip install -r requirements-dev.txt && python -m pytest
 API_KEY=$(printf 'k%.0s' $(seq 40)) flask --app app run --port 8080
 ```
 
-`patchnotes/store.py` holds the data and all rules, `patchnotes/mcp.py` the protocol and the tools,
-`patchnotes/static/app.js` the page. A new `VERSION` on `main` builds and releases the image `vX.Y.Z`.
+`patchnotes/db.py` and `patchnotes/mcp.py` are the core, `patchnotes/sites/<name>` a site: `store.py` holds its data and
+rules, `tools.py` the tools, `static/` the page. `scripts/build_places.py` rebuilds the list of places. A new `VERSION` on `main` builds and releases the image `vX.Y.Z`.
 
 ## Licence
 
 [MIT](LICENSE). The fonts Barlow and Chakra Petch are under the SIL Open Font License, see `patchnotes/static/fonts`.
+Preact (MIT), htm (Apache 2.0) and d3-geo (ISC) are bundled, see `patchnotes/static/vendor/LICENSES.txt`. The map is
+[Natural Earth](https://www.naturalearthdata.com/) (public domain), the names of places are from Natural Earth and [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

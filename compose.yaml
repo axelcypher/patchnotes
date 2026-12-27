@@ -8,8 +8,9 @@ services:
       - "18084:8080"
     environment:
       API_KEY: ${API_KEY:?set API_KEY to a random string of at least 32 characters, see README}
+      SITE: ${SITE:-team}
       TIMEZONE: ${TIMEZONE:-UTC}
-      # APP_NAME, KINDS, WRITING_RULES, SEED_FILE and API_KEY_FILE: see README, add them here when needed
+      # APP_NAME, KINDS, SITE_LINKS, CLIENT_HEADER, WRITING_RULES, SEED_FILE and API_KEY_FILE: see README, add them here when needed
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:18084}
     volumes:
       - patchnotes_data:/data
