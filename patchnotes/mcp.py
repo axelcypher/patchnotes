@@ -10,13 +10,14 @@ import logging
 
 from flask import Blueprint, Response, current_app, jsonify, request
 
-from .db import Invalid
+from .db import Invalid, number
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BATCH = 50
 READ = {"readOnlyHint": True}
 ADD = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}
 CHANGE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True}
+PAGING = {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}, "offset": {"type": "integer", "minimum": 0, "default": 0}}
 log = logging.getLogger(__name__)
 bp = Blueprint("mcp", __name__)
 
@@ -33,6 +34,25 @@ def client():
     """The caller as a gateway in front names it, if a header for that is configured."""
     header = current_app.config["CLIENT_HEADER"]
     return request.headers.get(header, "") if header else ""
+
+
+def page_of(items, args, name):
+    """One page of a list: {"gesamt", name: [...]}. The schema side is PAGING."""
+    limit, offset = number("limit", args.get("limit", 50), 1, 200), number("offset", args.get("offset", 0), 0)
+    return {"gesamt": len(items), name: items[offset:offset + limit]}
+
+
+def each(items, run):
+    """Runs every item on its own and reports per item: a mistake in one does not hold up the others."""
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH:
+        raise Invalid(f"give a list of 1 to {MAX_BATCH}")
+    done = []
+    for place, item in enumerate(items, 1):
+        try:
+            done.append({"nummer": place, **run(item)})
+        except Invalid as error:
+            done.append({"nummer": place, "ergebnis": "fehler", "fehler": {"code": error.code, "text": str(error)}})
+    return done
 
 
 def _tools():
@@ -60,7 +80,8 @@ def _call(params):
         check(expected, args)
         result = run(current_app.extensions["store"], args)
     except Invalid as error:
-        return {"content": [{"type": "text", "text": str(error)}], "isError": True}
+        shown = f"{error.code}: {error}" if current_app.extensions["site"].error_codes else str(error)
+        return {"content": [{"type": "text", "text": shown}], "isError": True}
     log.info("tool %s ok", name)
     return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}], "structuredContent": result, "isError": False}
 

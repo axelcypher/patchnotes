@@ -22,6 +22,7 @@ class Site:
     tools: Callable  # (config) -> {name: (description, schema, hints, run)}
     pages: Blueprint  # page, read API and static files under /site/
     private: bool = False  # keeps contents out of the log
+    error_codes: bool = False  # answers errors as `code: message`
 
 
 def find(name):

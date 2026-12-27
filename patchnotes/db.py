@@ -19,11 +19,17 @@ SECRET = re.compile(
 
 
 class Invalid(ValueError):
-    """The caller's data cannot be used; the message says what to change."""
+    """The caller's data cannot be used; the message says what to change. `code` is for sites with error codes."""
+    code = "ungueltig"
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code or self.code
 
 
 class NotFound(Invalid):
     """There is no such entry."""
+    code = "nicht_gefunden"
 
 
 def fold(value):
