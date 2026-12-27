@@ -172,6 +172,34 @@ def test_dates_without_an_end(client):
     assert call(client, "get_due")["gesamt"] == 0
 
 
+def test_the_page_shows_who_changed_what(client, clock):
+    client.application.config["CLIENT_NAMES"] = {"importer": "Assistant"}
+    call(client, "upsert_item", **matter(betrag="34", waehrung="EUR", handlungsfrist="2027-02-08"))
+    call(client, "correct_item", id=1, revision=1, betrag="38", waehrung="EUR")
+    call(client, "set_status", id=1, revision=2, status="erledigt", manuell=True)
+    data = client.get("/api/matters").json
+    item = data["vorgaenge"][0]
+    assert data["namen"] == {"importer": "Assistant", "seite": "du"} and data["kategorien"]["1"]["name"] == "Rechnungen"
+    assert [(step["neu"], step["von_hand"], step["felder"]) for step in item["verlauf"]] == [(True, False, []), (False, False, ["betrag"]), (False, True, ["status"])]
+    assert item["verlauf"][1]["werte"] == {"betrag": ["34.00", "38.00"]} and item["geschlossen"] and "externer_schluessel" not in item
+    assert "demo-m1" not in client.get("/api/matters").text
+
+
+def test_the_person_decides_on_the_page(client):
+    call(client, "upsert_item", **matter())
+    send = lambda **data: client.post("/api/status", json={"id": 1, **data})  # noqa: E731
+    assert send(revision=1, status="zurueckgestellt", zurueckgestellt_bis="2027-02-05T09:00").json["revision"] == 2
+    item = get(client)
+    assert item["manuell_gesetzt"] == ["status", "zurueckgestellt_bis"] and item["verlauf"][1]["client"] == "seite"
+    assert send(revision=1, status="erledigt").status_code == 400
+    assert send(revision=2, status="offen", zuruecknehmen=True).json["manuell_gesetzt"] == []
+    assert client.post("/api/status", data="id=1", content_type="application/x-www-form-urlencoded").status_code == 403
+    assert client.post("/api/status", json={"id": 1}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    for wrong in ([], {"id": "x"}, {"id": 1, "revision": 3, "status": ["offen"]}):
+        assert client.post("/api/status", json=wrong).status_code == 400
+    assert client.get("/").status_code == 200 and "app.js" in client.get("/").text
+
+
 def test_categories(client):
     assert call(client, "list_categories")["gesamt"] == 8
     assert call(client, "create_category", name="Verträge & abos", farbton=1, symbol="buch")["ergebnis"] == "schon vorhanden"

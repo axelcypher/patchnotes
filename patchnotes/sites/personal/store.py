@@ -404,6 +404,35 @@ class Store(Categories, Database):
                 counts[number_] = counts.get(number_, 0) + 1
             return [{**self._category_out(row), "vorgaenge": counts.get(row["id"], 0)} for row in db.execute("SELECT * FROM categories ORDER BY id")]
 
+    # --- the page
+
+    def matters(self):
+        """Everything the page shows. The history says per change who made it and whether it was the word of the person."""
+        now, out = self.now(), []
+        with self._open() as db:
+            names, history = self._names(db), {}
+            for row in db.execute("SELECT * FROM history ORDER BY item_id, revision"):
+                history.setdefault(row["item_id"], []).append(row)
+            for row in db.execute("SELECT * FROM items ORDER BY id"):
+                state, steps, before, closed = json.loads(row["state"]), [], None, None
+                for old in history[row["id"]]:
+                    after = json.loads(old["state"])
+                    fields = [name for name in FIELDS if name not in FREE and before and before[name] != after[name]]
+                    closed = None if after["status"] not in DONE else closed if before and before["status"] == after["status"] else old["saved_at"]
+                    if not before or fields:
+                        shown = {name: [before[name], after[name]] for name in fields if name not in ("quellen", "fakten", "kategorie", "humor")}
+                        steps.append({"am": self._local(old["saved_at"]), "client": old["client"], "von_hand": bool(set(fields) & set(after["manuell"])), "neu": not before, "felder": fields, "werte": shown})
+                    before = after
+                shown = {name: state[name] for name in FIELDS if name not in ("externer_schluessel", "quellen")}
+                out.append({"id": row["id"], "revision": row["revision"], **shown, "wartet_noch": self._waits(state, now), "ueberfaellig": self._overdue(state, now), "geschuetzt": "status" in state["manuell"],
+                            "angelegt": self._local(row["created_at"]), "geschlossen": closed and self._local(closed),
+                            "quellen": [{"typ": source["typ"], "link": source["privater_link"]} for source in state["quellen"]], "verlauf": steps})
+            categories = {row["id"]: self._category_out(row) for row in db.execute("SELECT * FROM categories") if row["id"] in {item["kategorie"] for item in out}}
+        return {"jetzt": now.isoformat(timespec="seconds"), "kategorien": categories, "vorgaenge": out}
+
+    def _local(self, saved):
+        return datetime.fromisoformat(saved).astimezone(self.tz).isoformat(timespec="seconds")
+
     # --- deadlines and reminders
 
     def due(self, days=14):
