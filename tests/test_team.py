@@ -322,3 +322,22 @@ def test_client_header_is_extra_information(tmp_path):
 
 def test_client_header_is_ignored_unless_configured(client):
     assert call(client, "submit_entry", **entry())["client"] == ""
+
+
+def test_session_of_an_entry(client):
+    new = call(client, "submit_entry", **entry(session=" cse_01Ab "))
+    assert new["session"] == "session_01Ab"  # both spellings are one session
+    assert call(client, "submit_entry", **entry(title="Ohne"))["session"] == ""
+    assert call(client, "update_entry", id=new["id"], team="Garten", session="run-7")["session"] == "run-7"
+    for wrong in ("zwei Wörter", "https://a.example/x", "x" * 121):
+        assert "session" in call(client, "submit_entry", **entry(title="Falsch", session=wrong))
+
+
+def test_older_databases_get_the_session_column(tmp_path):
+    class Old(Store):
+        SCHEMA = Store.SCHEMA[:1]
+    path = tmp_path / "old.db"
+    with Old(path, ZONE, KINDS).write() as db:
+        db.execute("INSERT INTO teams(name, created_at) VALUES('Garten', '')")
+        db.execute("INSERT INTO entries(team_id, kind, title, text, topic, agent, day, links, created_at) VALUES(1, 'neu', 'Alt', '', '', '', '2026-01-02', '[]', '')")
+    assert Store(path, ZONE, KINDS).entry(1)["session"] == ""

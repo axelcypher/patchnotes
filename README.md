@@ -85,8 +85,8 @@ Site `team`:
 | `set_day_summary` | Opening sentences of a day; without them the page counts |
 | `list_teams`, `add_team`, `rename_team` | Teams; a former name keeps working after a rename |
 
-An entry has a team, a kind, a title and a text, and optionally a topic, links, the agent, and a time (`at`) or only a
-day (`day`). Without both it is now. The same title of the same team on the same day is stored once, so a repeated call does no harm.
+An entry has a team, a kind, a title and a text, and optionally a topic, links, the agent, the id of the session that did it (`session`), and a time
+(`at`) or only a day (`day`). Without both it is now. The same title of the same team on the same day is stored once, so a repeated call does no harm.
 
 All agents share one key. The team that a correction must name guards against mistakes, not against somebody who
 has the key and lies. Texts that look like common keys and tokens are refused; that is a safety net, not a scanner.

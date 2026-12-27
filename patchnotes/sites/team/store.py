@@ -11,10 +11,10 @@ from urllib.parse import urlsplit
 
 from ...db import FIRST_YEAR, Database, Invalid, NotFound, clean_text, fold, number, parse_day, stamp, utc, web_address
 
-LIMITS = {"team": 60, "title": 140, "text": 4000, "topic": 60, "agent": 80, "reason": 500, "summary": 600}
+LIMITS = {"team": 60, "title": 140, "text": 4000, "topic": 60, "agent": 80, "reason": 500, "summary": 600, "session": 120}
 MAX_LINKS = 30
 MAX_DAYS = 31
-ENTRY_FIELDS = ("team", "kind", "title", "text", "topic", "links", "agent", "at", "day")
+ENTRY_FIELDS = ("team", "kind", "title", "text", "topic", "links", "agent", "session", "at", "day")
 log = logging.getLogger(__name__)
 
 SCHEMA = [
@@ -34,11 +34,23 @@ SCHEMA = [
     CREATE TABLE summary_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, text TEXT NOT NULL, replaced_at TEXT NOT NULL);
     CREATE TABLE seeds (name TEXT PRIMARY KEY, imported_at TEXT NOT NULL);
     """,
+    """
+    ALTER TABLE entries ADD COLUMN session TEXT NOT NULL DEFAULT '';
+    CREATE INDEX entries_session ON entries(session) WHERE session<>'';
+    """,
 ]
 
 
 def _text(name, value, required=False, limit=None, lines=False):
     return clean_text(name, value, limit or LIMITS[name], required, lines)
+
+
+def session_id(value):
+    """The id of the session an entry comes from. Claude Code writes cse_…, its links session_… for the same one."""
+    value = _text("session", value)
+    if not re.fullmatch(r"[A-Za-z0-9._:-]*", value):
+        raise Invalid("session must be the plain id: letters, digits and . _ : - only")
+    return "session_" + value[4:] if value.startswith("cse_") else value
 
 
 def _links_text(links):
@@ -165,7 +177,7 @@ class Store(Database):
         """The usable values of an entry; with `only`, just those fields, as a correction leaves the others alone."""
         checks = {"kind": lambda: self._kind(data.get("kind")), "title": lambda: _text("title", data.get("title"), True),
                   "text": lambda: _text("text", data.get("text"), lines=True), "topic": lambda: _text("topic", data.get("topic")),
-                  "agent": lambda: _text("agent", data.get("agent")), "links": lambda: json.dumps(_links(data.get("links")), ensure_ascii=False)}
+                  "agent": lambda: _text("agent", data.get("agent")), "session": lambda: session_id(data.get("session")), "links": lambda: json.dumps(_links(data.get("links")), ensure_ascii=False)}
         clean = {name: check() for name, check in checks.items() if only is None or name in only}
         if only is None or "at" in only or "day" in only:
             clean["day"], clean["at"] = self._when(data.get("at"), data.get("day"))
@@ -251,7 +263,7 @@ class Store(Database):
             return self._entry(db, row["id"])
 
     def _shape(self, row):
-        entry = {name: row[name] for name in ("id", "team", "team_id", "kind", "title", "text", "topic", "agent", "client", "day")}
+        entry = {name: row[name] for name in ("id", "team", "team_id", "kind", "title", "text", "topic", "agent", "session", "client", "day")}
         entry["time"] = None
         if row["at"]:
             entry["time"] = datetime.fromisoformat(row["at"]).astimezone(self.tz).strftime("%H:%M")

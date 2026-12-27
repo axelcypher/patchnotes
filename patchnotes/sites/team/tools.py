@@ -23,6 +23,8 @@ FIELDS = {
     "links": {"type": "array", "maxItems": 30, "description": "Pull requests, releases, documents. Label a pull request with its title",
               "items": {"type": "object", "properties": {"label": text("Shown text"), "url": text("http(s) address")}, "required": ["url"], "additionalProperties": False}},
     "agent": text("Who did it: the thread's title or the agent's name", maxLength=LIMITS["agent"]),
+    "session": text("Id of the session that did it, as its environment names it (Claude Code in the cloud: the variable CLAUDE_CODE_REMOTE_SESSION_ID). Leave out if there is none",
+                    maxLength=LIMITS["session"]),
     "at": text("When it was finished, ISO 8601; without an offset it is local time. Leave out for now"),
     "day": text("Only if the time of day is unknown: YYYY-MM-DD instead of at"),
 }
