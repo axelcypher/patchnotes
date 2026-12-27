@@ -211,7 +211,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .lead{font-size:17px;margin-top:8px!important}
 .globe{width:calc(100% + 24px);margin:6px -12px 0}
 .pin em{font-size:13px}
-.cap{min-height:204px}
+.cap{min-height:204px;scroll-margin-bottom:12px}
 .cap.few{min-height:170px}
 .ln{grid-template-columns:16px 112px minmax(0,1fr)}
 .cols,.end{grid-template-columns:minmax(0,1fr)}
@@ -224,7 +224,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .lane{grid-template-columns:minmax(0,1fr)}
 .lane>b{padding:10px 0 4px;position:relative;background:var(--top)}
 .tr{display:flex;flex-direction:column}
-.axis{order:-1;margin-left:0;border:0}
+.axis{order:-1;margin-left:0;border:0;position:sticky;top:0;z-index:2;background:var(--top)}
 .ov{inset:46px 0 0}
 .gr{background:repeating-linear-gradient(90deg,var(--fine) 0 1px,transparent 1px calc(100%/var(--n)*7))}
 .lb,.eg{display:none}
@@ -232,6 +232,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .nm>*{background:var(--top)}
 .nm small{text-shadow:0 0 3px var(--top),0 0 3px var(--top);font-weight:400;font-size:14px;color:var(--mut)}
 .r.on .nm{color:var(--c)}
+.r.on .nm>*{background:color-mix(in srgb,var(--ink) 7.5%,var(--top))}
 .tk{top:27px;height:16px}
 .tk>i{top:7px}
 .m{top:3px;width:8px;margin-left:-4px}
@@ -263,7 +264,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-
 .mr p{margin-bottom:6px}
 .end li small{color:var(--mut);font-size:15px;white-space:nowrap}
 
-.txt,.rl main{overflow-wrap:anywhere}.e b,.one h2,.dt p,.mr p{hyphens:auto;hyphenate-limit-chars:14 6 6}
+.txt,.rl main,.lane>b{overflow-wrap:anywhere}.e b,.one h2,.dt p,.mr p{hyphens:auto;hyphenate-limit-chars:14 6 6}
 .lat,.day{display:grid;grid-template-columns:16px fit-content(170px) minmax(0,1fr);gap:0 14px}.lat>*,.day>*{grid-column:1/-1}.rl .ln{grid-template-columns:subgrid;gap:0 14px}.ln b{min-width:88px;overflow-wrap:break-word}
 @container (max-width:700px){.filtered :is(.r,.lane).dim{display:none!important}.lat,.day{gap:0 10px}.rl .ln{gap:0 10px}.lat,.day{grid-template-columns:16px fit-content(136px) minmax(0,1fr)}}
 @container (max-width:350px){.lat,.day{display:block}.rl .ln{grid-template-columns:16px minmax(0,1fr);gap:0 10px}}

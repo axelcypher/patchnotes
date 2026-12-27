@@ -153,7 +153,7 @@ class Store(Categories, Database):
     def _sorted(steps):
         return sorted(steps, key=lambda step: (step["von"], step["bis"], step["schritt_id"]))
 
-    def _place(self, state, changed, name, lat, lon, found):
+    def _place(self, state, changed, before, name, lat, lon, found):
         """Fills in the coordinates: the given ones, else those of the bundled list."""
         if state[name] is None:
             state.update({lat: None, lon: None, found: None})
@@ -164,7 +164,7 @@ class Store(Categories, Database):
                 return
             if (state[lat] is None) != (state[lon] is None):
                 raise Invalid(f"{lat} and {lon} belong together")
-        elif name not in changed and state[found]:
+        elif state[name] == before.get(name) and state[found]:
             return
         place = places.find(state[name])
         if not place:
@@ -196,8 +196,8 @@ class Store(Categories, Database):
         if state["lage"] == "ort":
             if not state["ort"]:
                 raise Invalid("ort is missing; for events without a place set lage to weltweit or all")
-            self._place(state, changes, "ort", "lat", "lon", "ort_gefunden")
-            self._place(state, changes, "zweiter_ort", "zweiter_lat", "zweiter_lon", "zweiter_ort_gefunden")
+            self._place(state, changes, before, "ort", "lat", "lon", "ort_gefunden")
+            self._place(state, changes, before, "zweiter_ort", "zweiter_lat", "zweiter_lon", "zweiter_ort_gefunden")
         else:
             state.update(ort=state["ort"] or {"weltweit": "Weltweit", "all": "Im All"}[state["lage"]], lat=None, lon=None, ort_gefunden=None,
                          zweiter_ort=None, zweiter_lat=None, zweiter_lon=None, zweiter_ort_gefunden=None)
@@ -254,7 +254,9 @@ class Store(Categories, Database):
         db.execute("UPDATE stories SET live=?, status='online' WHERE id=?", (revision, story_id))
         db.execute("UPDATE revisions SET status='online' WHERE story_id=? AND revision=?", (story_id, revision))
         month = month_of(day) if day else ""
-        db.execute("DELETE FROM published WHERE story_id=? AND month>?", (story_id, month))
+        # a corrected date can leave a month in which nothing of the story has happened
+        first = min((month_of(step["von"]) for step in happened(state)), default="")
+        db.execute("DELETE FROM published WHERE story_id=? AND (month>? OR month<?)", (story_id, month, first))
         if day:
             db.execute("INSERT INTO published VALUES(?,?,?,?) ON CONFLICT(story_id, month) DO UPDATE SET revision=excluded.revision, at=excluded.at", (story_id, month, revision, now))
 
@@ -598,7 +600,7 @@ class Store(Categories, Database):
                 ({"id": row["id"], "kurzname": state["kurzname"], "titel": state["titel"], "kategorie": state["kategorie"], "story": state["text"], "passiert": bool(happened(state)),
                   "monat": month_of(day_of(state)) if day_of(state) else None, **{name: step[name] for name in ("datum", "von", "bis", "text")},
                   "quellen": [{name: source[name] for name in ("url", "herausgeber")} for source in step["quellen"]]}
-                 for row, state in self._heads(db, live=True) for step in planned(state) if step["bis"] >= today), key=lambda item: (item["bis"], item["von"], item["id"]))
+                 for row, state in self._heads(db, live=True) for step in planned(state) if step["bis"] >= today or not happened(state)), key=lambda item: (item["bis"], item["von"], item["id"]))
             used = {entry["kategorie"] for entry in entries} | {item["kategorie"] for item in coming}
             categories = {row["id"]: self._category_out(row) for row in db.execute("SELECT * FROM categories") if row["id"] in used}
         return {"heute": today, "monat": month, "aktuell": newest, "stand": max((row["at"] for row in rows), default=None), "satz": texts.get(month, ""),

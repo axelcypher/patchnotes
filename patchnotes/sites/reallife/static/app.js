@@ -38,7 +38,7 @@ class App extends Component {
   componentDidUpdate() {
     const { patch, light, active, day } = this.state;
     if (!patch || !this.canvas) return;
-    if (this.canvas !== this.globe?.canvas) this.globe = new Globe(this.box, this.canvas, { pick: (id) => this.pick(id), clear: () => { this.stop(); this.setState({ active: 0 }); }, touched: () => this.stop() });
+    if (this.canvas !== this.globe?.canvas) this.globe = new Globe(this.box, this.canvas, { pick: (id) => this.tap(id), clear: () => { this.stop(); this.setState({ active: 0 }); }, touched: () => this.stop() });
     const browsing = this.browsing(), hidden = new Set(patch.items.filter((item) => !matches(item, this.state) || (browsing && item.steps.every((step) => step.at > day))).map((item) => item.id));
     const first = !this.globe.items.length;
     this.globe.pins = new Map([...this.box.querySelectorAll('.pin')].map((pin) => [Number(pin.dataset.id), pin]));
@@ -52,14 +52,14 @@ class App extends Component {
   /** Back and forward. Within a month everything stays as it is, only the chosen entry changes; a jump to a heading changes nothing. */
   travel() {
     if (location.search === this.search) return;
-    const query = new URLSearchParams(location.search), entry = Number(query.get('eintrag')) || 0, { patch } = this.state;
-    if (!patch || (query.get('patch') || patch.newest) !== patch.month || (entry && !this.item(entry))) { this.open(location.search); return; }
+    const query = new URLSearchParams(location.search), entry = Number(query.get('eintrag')) || 0, { patch, error } = this.state;
+    if (this.busy || error || !patch || (query.get('patch') || patch.newest) !== patch.month || (entry && !this.item(entry))) { this.open(location.search); return; }
     this.search = location.search;
     if (entry) this.pick(entry); else this.back();
     if (entry) this.setState(({ open }) => ({ open: { ...open, [entry]: true } }));
   }
   async load(query, quiet) {
-    if (!quiet) this.search = location.search;
+    if (!quiet) { this.search = location.search; this.busy = true; }
     const month = query.get('patch'), entry = Number(query.get('eintrag')) || 0, wanted = (this.wanted = {});
     try {
       const answer = await fetch(`/api/patch?${new URLSearchParams({ ...(month && { monat: month }), ...(entry && { eintrag: entry }) })}`);
@@ -79,6 +79,8 @@ class App extends Component {
       });
     } catch (error) {
       if (wanted === this.wanted && !quiet) this.setState({ error: error instanceof TypeError ? 'Der Server ist nicht erreichbar.' : error.message });
+    } finally {
+      if (wanted === this.wanted) this.busy = false;
     }
   }
   visit = (event, query) => {
@@ -96,6 +98,9 @@ class App extends Component {
   browsing() { return this.state.playing || this.state.day !== this.state.patch.last; }
   stop() { clearTimeout(this.timer); if (this.state.playing) this.setState({ playing: false }); }
   pick(id) { clearTimeout(this.timer); this.globe?.flyTo(this.item(id)); this.setState({ active: id, playing: false, day: this.state.patch.last }); }
+  /** Chosen on the globe: on small screens the text below it comes into view. */
+  tap(id) { this.pick(id); this.reveal(); }
+  reveal() { requestAnimationFrame(() => document.querySelector('.cap')?.scrollIntoView({ block: 'nearest', behavior: smooth() })); }
   goto = (id, remember = true) => {
     const { open } = this.state;
     this.pick(id);
@@ -112,7 +117,7 @@ class App extends Component {
     this.setState(({ open, patch }) => ({ open: { ...open, [item.id]: opened }, ...(opened ? { active: item.id, day: patch.last, playing: false } : {}) }));
   }
   isOpen(item) { return this.state.open[item.id] ?? this.state.patch.items.length <= FEW; }
-  onDay(day) { return this.state.patch.items.filter((item) => item.steps.some((step) => step.at === day)).sort((a, b) => b.hervorheben - a.hervorheben); }
+  onDay(day) { return this.state.patch.items.filter((item) => matches(item, this.state) && item.steps.some((step) => step.at === day)).sort((a, b) => b.hervorheben - a.hervorheben); }
   toDay(day, playing = false, item = this.onDay(day)[0]) {
     this.globe?.flyTo(item);
     this.setState({ day, active: item?.id || 0, playing });
@@ -127,7 +132,7 @@ class App extends Component {
       this.toDay(list[n][0], true, list[n][1]);
       this.timer = n < list.length - 1 ? setTimeout(() => next(n + 1), STEP) : setTimeout(() => this.back(), 2600);
     };
-    if (list.length) next(0);
+    if (list.length) { next(0); this.reveal(); }
   };
   theme = () => {
     const light = !this.state.light;
@@ -183,8 +188,8 @@ class App extends Component {
     return html`<div class="lat"><p class="hint">Zuletzt dazugekommen</p>${list.map((item) => this.line(item, item.steps.filter((step) => step.stand === 'passiert').pop().text))}</div>`;
   }
   dayList(day) {
-    const list = this.onDay(day);
-    return html`<div class="day">${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">An diesem Tag steht nichts im Patch.</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Monatsende'}</button></div>`;
+    const list = this.onDay(day), { topic, kind, q } = this.state;
+    return html`<div class="day">${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">${topic || kind || q.trim() ? 'An diesem Tag steht nichts zur Auswahl.' : 'An diesem Tag steht nichts im Patch.'}</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Monatsende'}</button></div>`;
   }
   one(item) {
     return html`<div class="one h" style=${color(item.hue)}><small><${Kind} item=${item} plain/><span>${KINDS[item.art][0]}, ${item.where}, ${item.date}</span></small><h2>${item.titel}</h2><${Change} item=${item}/><div><button type="button" class="lnk" onClick=${() => this.goto(item.id)}>Eintrag lesen</button><button type="button" class="lnk" onClick=${this.back}>Zur Übersicht</button></div></div>`;
@@ -192,7 +197,7 @@ class App extends Component {
   pin(item, n) {
     const { active, day } = this.state, now = this.browsing() && item.steps.some((step) => step.at === day);
     return html`<button type="button" key=${item.id} data-id=${item.id} class=${`pin h${item.sky ? ' sky' : ''}${active === item.id ? ' act' : ''}${now ? ' new' : ''}`} style=${color(item.hue)} aria-label=${`${item.titel}, ${item.where}`}
-      onClick=${(event) => this.pick(event.detail && event.target.tagName !== 'EM' ? this.globe.nearest(event)?.id ?? item.id : item.id)}><u style=${{ animationDelay: `${(n * 0.37) % 3.4}s` }}/><i/><em>${item.kurzname}</em></button>`;
+      onClick=${(event) => this.tap(event.detail && event.target.tagName !== 'EM' ? this.globe.nearest(event)?.id ?? item.id : item.id)}><u style=${{ animationDelay: `${(n * 0.37) % 3.4}s` }}/><i/><em>${item.kurzname}</em></button>`;
   }
 
   timeline(patch) {

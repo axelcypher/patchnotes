@@ -251,6 +251,25 @@ def test_a_new_date_ends_the_recheck(client, clock):
     assert call(client, "get_due_events")["gesamt"] == 1
 
 
+def test_a_planned_story_stays_until_it_is_resolved(client, clock):
+    call(client, "submit_entry", **story(schritte=[step("2026-05-25", "geplant")]))
+    clock.day = date(2026, 5, 27)
+    assert [item["id"] for item in page(client)["naechste"]] == [1]
+
+
+def test_a_corrected_date_leaves_the_wrong_month(client):
+    call(client, "submit_entry", **story(schritte=[step("2026-04-30")]))
+    call(client, "update_entry", story_id=1, revision=1, schritte=[step("2026-05-01", schritt_id=1)])
+    assert [item["monat"] for item in page(client)["monate"]] == ["2026.05"]
+
+
+def test_own_coordinates_survive_the_same_place(client):
+    call(client, "submit_entry", **story(ort="Nirgendort", lat=10, lon=20))
+    call(client, "update_entry", story_id=1, revision=1, ort="Nirgendort", titel="Neuer Titel")
+    entry = page(client)["eintraege"][0]
+    assert (entry["titel"], entry["lat"], entry["lon"]) == ("Neuer Titel", 10, 20)
+
+
 def test_page_arguments(client):
     assert client.get("/api/patch?eintrag=99999999999999999999").status_code == 400
 

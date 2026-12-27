@@ -116,7 +116,7 @@ class Store(Categories, Database):
 
     def _moment(self, name, value):
         """A day (2027-02-08, all day) or a moment in the local zone with its offset."""
-        if isinstance(value, str) and value[:4].isdigit() and int(value[:4]) > LAST_YEAR:
+        if isinstance(value, str) and value[:4].isdecimal() and int(value[:4]) > LAST_YEAR:
             raise Invalid(f"{name}: the year must be at most {LAST_YEAR}; leave out a date without an end")
         if isinstance(value, str) and "T" in value:
             try:
