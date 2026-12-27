@@ -84,10 +84,17 @@ def _links(value):
 
 class Store(Database):
     SCHEMA = SCHEMA
+    usage = None  # set when a counting service is configured, see usage.py
+    usage_key = ""
 
     def __init__(self, path, tz, kinds, key=""):
         self.kinds = kinds
         super().__init__(path, tz, key)
+
+    def _public(self, *values):
+        super()._public(*values)
+        if len(self.usage_key) >= 16 and any(self.usage_key in value for value in values if value):
+            raise Invalid("the text contains a key of this server; remove it")
 
     def _functions(self, db):
         db.create_function("links_text", 1, _links_text, deterministic=True)
@@ -283,7 +290,7 @@ class Store(Database):
             raise NotFound(f"there is no entry {entry_id}")
         return entry
 
-    def search(self, query="", team=None, kind=None, first=None, last=None, limit=30, offset=0):
+    def search(self, query="", team=None, kind=None, first=None, last=None, limit=30, offset=0, session=None):
         limit, offset = number("limit", limit, 1, 200), number("offset", offset, 0)
         where, values = ["e.withdrawn_at IS NULL"], []
         words = fold(_text("query", query, limit=200)).split()
@@ -296,6 +303,9 @@ class Store(Database):
             if team:
                 where.append("e.team_id=?")
                 values.append(self._team(db, team)["id"])
+            if session:
+                where.append("e.session=?")
+                values.append(session_id(session))
             if kind:
                 where.append("e.kind=?")
                 values.append(self._kind(kind))
@@ -308,6 +318,20 @@ class Store(Database):
             rows = db.execute(f"SELECT e.*, t.name AS team {base} ORDER BY e.day DESC, e.at IS NULL, e.at DESC, e.id LIMIT ? OFFSET ?",
                               (*values, limit, offset)).fetchall()
         return {"total": total, "entries": [self._shape(row) for row in rows]}
+
+    # --- what the usage needs to know (see usage.py)
+
+    def team_keys(self):
+        """{folded name, also a former one: (id, name now)}"""
+        with self._open() as db:
+            return {row["key"]: (row["id"], row["name"]) for row in db.execute("SELECT n.key, t.id, t.name FROM team_names n JOIN teams t ON t.id=n.team_id")}
+
+    def entry_keys(self, ids=None, sessions=(), first="", last=""):
+        """What assigns entries to sessions: of the given entries, or of those of the sessions and those without a session id from `first` to `last`."""
+        where, values = ("id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)) if ids is not None else (
+            "(session<>'' AND session IN (SELECT value FROM json_each(?)) OR (session='' AND agent<>'' AND day BETWEEN ? AND ?))", (json.dumps(sorted(sessions)), first, last))
+        with self._open() as db:
+            return [dict(row) for row in db.execute(f"SELECT id, team_id, agent, session, day, at FROM entries WHERE withdrawn_at IS NULL AND {where}", values)]
 
     # --- days
 

@@ -1,0 +1,1 @@
+{% if usage %}<nav class="nav" aria-label="Seiten">{% for path, text in (("/", "Einträge"), ("/verbrauch", "Verbrauch")) %}<a href="{{ path }}"{% if request.path == path %} aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}</nav>{% endif %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de"{% if usage %} data-usage{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Verbrauch · {{ name }}</title>
+<link rel="icon" href="/site/icon.svg?v={{ version }}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/fonts.css?v={{ version }}">
+<link rel="stylesheet" href="/static/bar.css?v={{ version }}">
+<link rel="stylesheet" href="/site/style.css?v={{ version }}">
+<script src="/static/theme.js?v={{ version }}"></script>
+<script src="/site/usage.js?v={{ version }}" type="module"></script>
+</head>
+<body class="chart-page">
+{% include "bar.html" %}
+<a class="skip" href="#main">Zur Aufteilung</a>
+<header class="hero">
+<div class="w bar"><a class="logo" href="/">{{ name }}</a>{% include "team/nav.html" %}<div id="range"></div>
+{% if not config.SITE_LINKS %}<button class="ib" id="theme" type="button" aria-label="Helles oder dunkles Design"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M11 3a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>{% endif %}</div>
+<div class="w"><div class="intro" id="intro"><h1>&nbsp;</h1></div><div class="chart" id="chart"></div></div>
+</header>
+<main class="w" id="main" tabindex="-1">
+<div id="now" role="status"></div>
+<div id="parts"></div>
+<noscript><p>Diese Seite braucht JavaScript.</p></noscript>
+</main>
+</body>
+</html>
