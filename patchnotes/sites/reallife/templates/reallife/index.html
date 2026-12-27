@@ -1,1 +1,18 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>{{ name }}</title>
+<link rel="icon" href="/site/icon.svg?v={{ version }}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/fonts.css?v={{ version }}">
+<link rel="stylesheet" href="/site/style.css?v={{ version }}">
+<script src="/static/theme.js?v={{ version }}"></script>
+<script src="/site/app.js?v={{ version }}" type="module"></script>
+</head>
+<body data-name="{{ name }}">
+<div id="app"></div>
+<noscript><p>Diese Seite braucht JavaScript.</p></noscript>
+</body>
+</html>

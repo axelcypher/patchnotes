@@ -593,7 +593,7 @@ class Store(Categories, Database):
                 ({"id": row["id"], "kurzname": state["kurzname"], "titel": state["titel"], "kategorie": state["kategorie"], "story": state["text"], "passiert": bool(happened(state)),
                   "monat": month_of(day_of(state)) if day_of(state) else None, **{name: step[name] for name in ("datum", "von", "bis", "text")},
                   "quellen": [{name: source[name] for name in ("url", "herausgeber")} for source in step["quellen"]]}
-                 for row, state in self._heads(db, live=True) for step in planned(state) if step["bis"] >= today), key=lambda item: (item["von"], item["bis"], item["id"]))
+                 for row, state in self._heads(db, live=True) for step in planned(state) if step["bis"] >= today), key=lambda item: (item["bis"], item["von"], item["id"]))
             used = {entry["kategorie"] for entry in entries} | {item["kategorie"] for item in coming}
             categories = {row["id"]: self._category_out(row) for row in db.execute("SELECT * FROM categories") if row["id"] in used}
         return {"heute": today, "monat": month, "aktuell": newest, "stand": max((row["at"] for row in rows), default=None), "satz": texts.get(month, ""),
