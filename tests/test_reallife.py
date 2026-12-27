@@ -194,6 +194,10 @@ def test_categories_are_free(client):
     assert call(client, "update_category", name="Natur", neuer_name="sport").startswith("doppelt:")
     call(client, "update_category", name="Natur", neuer_name="Umwelt", farbton=100)
     assert call(client, "get_entry", story_id=1)["kategorie"] == "Umwelt"
+    assert call(client, "update_category", name="Umwelt", rang=1)["rang"] == 1
+    assert call(client, "update_category", name="Umwelt", farbton=90)["rang"] == 1 and [item["rang"] for item in page(client)["kategorien"].values()] == [1]
+    assert call(client, "update_category", name="Umwelt", rang=None)["rang"] is None
+    assert "rang" in call(client, "update_category", name="Umwelt", rang=0)
 
 
 def test_places(client):

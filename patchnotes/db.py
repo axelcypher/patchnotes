@@ -106,11 +106,11 @@ class Database:
             db.execute("PRAGMA journal_mode=WAL")
         with self.write() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > len(self.SCHEMA):
-                raise RuntimeError(f"The database is newer (schema {version}) than this version (schema {len(self.SCHEMA)})")
             mark = db.execute("PRAGMA application_id").fetchone()[0]
             if mark != self.MARK and (mark or version):
                 raise RuntimeError("The database belongs to another site; check SITE and DATABASE_PATH")
+            if version > len(self.SCHEMA):
+                raise RuntimeError(f"The database is newer (schema {version}) than this version (schema {len(self.SCHEMA)})")
             db.execute(f"PRAGMA application_id={self.MARK}")
             for number, script in enumerate(self.SCHEMA[version:], version + 1):
                 for statement in script.split(";"):

@@ -46,7 +46,8 @@ SCHEMA = [CATEGORIES + """;
     CREATE TABLE patches (month TEXT PRIMARY KEY, text TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE patch_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL, text TEXT NOT NULL, replaced_at TEXT NOT NULL);
     CREATE TABLE seeds (name TEXT PRIMARY KEY, imported_at TEXT NOT NULL)
-    """]
+    """,
+    "ALTER TABLE categories ADD COLUMN place INTEGER"]  # set by the editor: these come first on the page
 
 
 def _text(name, value, required=False, lines=False):
@@ -547,6 +548,20 @@ class Store(Categories, Database):
                 if score >= 1.5 and (same or common):
                     out.append((score, self._out(db, row, state, short=True) | {"treffer": why, "letzter_schritt": state["schritte"][-1]["text"]}))
         return [item for _, item in sorted(out, key=lambda pair: -pair[0])]
+
+    @staticmethod
+    def _category_out(row):
+        return {**Categories._category_out(row), "rang": row["place"]}
+
+    def change_category(self, name, new_name=None, hue=None, symbol=None, place=...):
+        """Categories with a place come first on the page, smallest first; the others follow by their newest story. None takes the place away."""
+        if place is ...:
+            return super().change_category(name, new_name, hue, symbol)
+        place = None if place is None else number("rang", place, 1, 99)
+        answer = super().change_category(name, new_name, hue, symbol)
+        with self.write() as db:
+            db.execute("UPDATE categories SET place=? WHERE key=?", (place, fold(answer["name"])))
+        return answer | {"rang": place}
 
     def categories(self):
         with self._open() as db:

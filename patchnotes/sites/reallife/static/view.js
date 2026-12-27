@@ -51,7 +51,7 @@ export function prepare(data) {
   });
   const newest = new Map();
   for (const item of items) newest.set(item.kategorie, Math.max(newest.get(item.kategorie) ?? -1, item.last));
-  const categories = [...newest].sort((a, b) => b[1] - a[1]).map(([id]) => ({ id, ...data.kategorien[id] }));
+  const categories = [...newest].sort((a, b) => (data.kategorien[a[0]].rang ?? 100) - (data.kategorien[b[0]].rang ?? 100) || b[1] - a[1]).map(([id]) => ({ id, ...data.kategorien[id] }));
   const coming = data.naechste.map((step) => ({ ...step, hue: data.kategorien[step.kategorie].farbton, when: isDay(step.datum) ? shortDate(step.datum, true) : step.datum, here: items.some((item) => item.id === step.id) }));
   return { known, month: data.monat, name: MONTHS[month - 1], nextName, year, length, days, today, last, current, newest: data.aktuell, updated: data.stand, items, categories, coming, months: data.monate, lead: data.satz || fallback(items) };
 }
