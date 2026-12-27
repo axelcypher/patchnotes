@@ -2,7 +2,7 @@
 from ... import mcp
 from ...categories import SYMBOLS
 from ...mcp import ADD, CHANGE, PAGING, READ, each, page_of, schema, text
-from .store import FIELDS, LIMITS, MOMENTS, PERSON, PRIORITIES, SOURCE_TYPES, STATUS
+from .store import FIELDS, LIMITS, MOMENTS, PERSON, PERSON_SHOWN, PRIORITIES, SOURCE_TYPES, STATUS
 
 INSTRUCTIONS = (
     "Personal matters: bills, contracts, dates, authorities. Store only what is needed (who, what, until when, how much), never the text of a mail. "
@@ -23,7 +23,7 @@ SOURCES = {"type": "array", "minItems": 1, "maxItems": 40, "description": "Where
 def client():
     """The calling client; the name of the page stays with the page."""
     name = mcp.client()
-    return "" if name == PERSON else name
+    return "" if name.strip().casefold() in (PERSON, PERSON_SHOWN) else name
 
 
 def _maybe(about, **more):

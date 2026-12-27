@@ -1,5 +1,5 @@
 body{margin:0}
-.sp{--bg:#17111c;--ink:#f3eef5;--mut:#b6a9bd;--line:#372c3f;--hot:#ff7566;--warm:#ffb65c;--calm:#d3c6db;--wait:#9fb5ff;--ok:#8fd6a8;--hov:#ffffff0b;--core:#fff;container-type:inline-size;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-ui,sans-serif;min-height:100vh}
+.sp{--bg:#17111c;--ink:#f3eef5;--mut:#b6a9bd;--line:#372c3f;--hot:#ff7566;--warm:#ffb65c;--calm:#d3c6db;--wait:#9fb5ff;--ok:#8fd6a8;--hov:#ffffff0b;--core:#fff;container-type:inline-size;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,system-ui,sans-serif;min-height:calc(100vh - var(--bar,41px))}
 .sp .hero{--hb:#0e0a12;--line:#2f2537;background:#0e0a12}
 .light .sp{--bg:#faf7fb;--ink:#1a1220;--mut:#5f5268;--line:#dcd2e1;--hot:#b8281c;--warm:#9e4a00;--calm:#54465f;--wait:#3a54b8;--ok:#1f6e40;--hov:#1a12200a;--core:var(--c)}
 .light .sp .hero{--hb:#ebe3ee;--line:#cfc3d5;--mut:#57495f;background:#ebe3ee}
@@ -119,10 +119,13 @@ html{scroll-padding-top:12px;-webkit-text-size-adjust:100%}
 @container (max-width:700px){.sp .old>button{grid-template-columns:74px minmax(0,1fr)}.old ul{padding-left:0!important}.sp .nb{padding-bottom:20px}.eb .hu{display:block}.sp .cl.one .lnk{margin-bottom:20px}}
 
 .ts span{flex:1}.ts button{flex:none}.sz{scroll-margin-bottom:16px}
-.sp main{min-height:100vh}.fr.off{opacity:.3}
+.sp main{min-height:60vh}.fr.off{opacity:.3}
 .sp .se .x{display:grid;place-items:center;width:44px;height:44px;margin-right:-10px}
 .sp .tl{padding-block:4px}
 /* done: the fuse of the opened matter is cut where the person looks */
-.snip{grid-column:1/-1;display:flex;align-items:center;height:44px;color:var(--ok);--c:var(--ok)}.snip .rope{flex:1;margin:0;animation:sn .75s ease-in both}.snip .rope+.rope{--to:22px;--turn:3deg}
+.snip{grid-column:1;display:flex;align-items:center;height:44px;color:var(--ok);--c:var(--ok)}.snip .rope{flex:1;margin:0;animation:sn .75s ease-in both}.snip .rope+.rope{--to:22px;--turn:3deg}
 @keyframes sn{0%,30%{transform:none;opacity:1}to{transform:translateX(var(--to,-22px)) rotate(var(--turn,-3deg));opacity:0}}
 @container (max-width:700px){.fig.big{display:grid;grid-template-columns:repeat(2,auto)}}@container (max-width:350px){.fig{display:grid;grid-template-columns:repeat(2,auto)}}
+.sz p.hot{color:var(--hot)}
+@container (max-width:700px){.sp .mr{flex-wrap:wrap}.sp .mr .lnk{white-space:nowrap}}
+@container (max-width:374px){.num{font-size:20px}.fig.big{grid-template-columns:minmax(0,1fr)}.sp .rt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}}

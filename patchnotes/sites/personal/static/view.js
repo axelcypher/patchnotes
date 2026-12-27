@@ -124,7 +124,7 @@ export function prepare(data) {
   const checked = items.map((item) => item.zuletzt_geprueft).filter(Boolean).sort().pop();
   const order = (a, b) => (a.live ? a.order - b.order : a.geschlossen < b.geschlossen ? 1 : -1), groups = [
     ['Dringend', 'hot', 'Zuerst erledigen', (item) => item.urgent], ['Überfällig', 'hot', 'Auch aus früheren Monaten', (item) => item.live && item.late && !item.urgent && item.state !== 'snooze'],
-    [late ? 'Nächste Tage' : 'Diese Woche', 'warm', `Fällig bis Sonntag, ${sunday}`, (item) => item.state === 'open' && item.soon && !item.urgent], ['Später', '', `Fällig nach dem ${sunday}`, (item) => item.state === 'open' && item.due && !item.late && !item.soon && !item.urgent],
+    [late ? 'Nächste Tage' : 'Diese Woche', 'warm', `${open.some((item) => item.urgent && item.soon) || lateOnes.length ? 'Außerdem fällig' : 'Fällig'} bis Sonntag, ${sunday}`, (item) => item.state === 'open' && item.soon && !item.urgent], ['Später', '', `Fällig nach dem ${sunday}`, (item) => item.state === 'open' && item.due && !item.late && !item.soon && !item.urgent],
     ['Ohne Frist', '', 'Keine Handlungsfrist bekannt', (item) => item.state === 'open' && !item.due && !item.urgent], ['Wartet', 'wait', 'Andere sind am Zug', (item) => item.state === 'wait' && !item.late], ['Zurückgestellt', '', 'Die Frist läuft weiter', (item) => item.state === 'snooze'],
     ['Erledigt', 'ok', 'In diesem Monat, Älteres unter „Ältere Patches“', (item) => item.state === 'done'], ['Verworfen', '', 'Kein Handlungsbedarf', (item) => item.state === 'drop']];
   const listed = items.filter((item) => item.live || closed(item) === current).sort(order);

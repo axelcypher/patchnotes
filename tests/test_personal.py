@@ -237,16 +237,18 @@ def test_the_page_reads_one_moment(client):
 
 
 def test_no_client_can_pass_as_the_person(client):
-    call(client, "upsert_item", who="seite", **matter())
-    assert client.get("/api/matters").json["vorgaenge"][0]["verlauf"][0]["client"] == ""
+    for number, name in enumerate(("seite", "du", " Du"), 1):
+        call(client, "upsert_item", who=name, **matter(number))
+    assert [item["verlauf"][0]["client"] for item in client.get("/api/matters").json["vorgaenge"]] == ["", "", ""]
 
 
 def test_client_names(monkeypatch):
     monkeypatch.setenv("CLIENT_NAMES", "importer: Assistant, other:Helper")
     assert personal.settings() == {"CLIENT_NAMES": {"importer": "Assistant", "other": "Helper"}}
-    monkeypatch.setenv("CLIENT_NAMES", "importer")
-    with pytest.raises(RuntimeError):
-        personal.settings()
+    for wrong in ("importer", "importer:du"):
+        monkeypatch.setenv("CLIENT_NAMES", wrong)
+        with pytest.raises(RuntimeError):
+            personal.settings()
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

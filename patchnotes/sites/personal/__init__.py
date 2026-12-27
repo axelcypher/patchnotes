@@ -7,7 +7,7 @@ from .. import Site
 from ...config import setting
 from ...db import Invalid
 from . import tools
-from .store import PERSON, STATUS, Store
+from .store import PERSON, PERSON_SHOWN, STATUS, Store
 
 pages = Blueprint("personal", __name__, template_folder="templates", static_folder="static", static_url_path="/site")
 
@@ -19,6 +19,8 @@ def settings():
         client, _, name = (piece.strip() for piece in part.partition(":"))
         if not client or not name:
             raise RuntimeError("CLIENT_NAMES must look like client:Name, other:Name")
+        if name.casefold() == PERSON_SHOWN:
+            raise RuntimeError(f"CLIENT_NAMES: {PERSON_SHOWN} is the person on the page")
         found[client] = name
     return {"CLIENT_NAMES": found}
 
@@ -30,7 +32,7 @@ def page():
 
 @pages.get("/api/matters")
 def matters():
-    return jsonify(current_app.extensions["store"].matters() | {"namen": {**current_app.config["CLIENT_NAMES"], PERSON: "du"}})
+    return jsonify(current_app.extensions["store"].matters() | {"namen": {**current_app.config["CLIENT_NAMES"], PERSON: PERSON_SHOWN}})
 
 
 @pages.post("/api/status")

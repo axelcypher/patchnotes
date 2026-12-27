@@ -29,7 +29,7 @@ MONEY = {"betrag", "waehrung"}
 FREE = {"externer_schluessel", "zuletzt_geprueft"}  # bookkeeping of the import, never protected
 MAX_SOURCES = 40
 LAST_YEAR = 2199
-PERSON = "seite"  # how the history names a change made on the page; no client may call itself that
+PERSON, PERSON_SHOWN = "seite", "du"  # how the history and the page name a change made on the page; no client may call itself that
 
 SCHEMA = [CATEGORIES + """;
     CREATE TABLE items (

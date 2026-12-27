@@ -13,7 +13,7 @@ const Source = ({ of }) => (of.link ? html`<a href=${of.link} target="_blank" re
 const Step = ({ of }) => html`${of.from && html`<s>${of.from}</s> <span class="ar" role="img" aria-label="wird zu">→</span> <strong>${of.to}</strong>`}`;
 
 class App extends Component {
-  state = { ...CLEAN, data: null, error: '', open: {}, put: 0, cut: 0, toast: null, all: false, older: false, days: {}, months: {} };
+  state = { ...CLEAN, data: null, error: '', open: {}, put: 0, until: '', cut: 0, toast: null, all: false, older: false, days: {}, months: {} };
 
   componentDidMount() {
     this.load();
@@ -74,8 +74,8 @@ class App extends Component {
     } catch (error) { await this.failed(error); }
   };
   async failed(error) {
-    if (error.stale) await this.load(true);
-    this.say(error instanceof TypeError ? 'Der Server ist nicht erreichbar. Nichts wurde geändert.' : error.message);
+    const fresh = await this.load(true), lost = error instanceof TypeError; // no answer: it may have been stored all the same
+    this.say(!lost && error.stale !== false ? error.message : `${lost ? 'Der Server hat nicht geantwortet.' : error.message} ${fresh ? 'Die Liste zeigt den gespeicherten Stand.' : 'Ob die Änderung gespeichert ist, zeigt sich nach dem Neuladen.'}`);
   }
   say(text, undo, focus) {
     this.setState({ toast: { text, undo } }, () => focus && document.querySelector('.ts button')?.focus({ preventScroll: true }));
@@ -99,6 +99,12 @@ class App extends Component {
       row?.scrollIntoView({ block: innerHeight < 700 ? 'start' : 'center', behavior: smooth() });
       row?.querySelector('button').focus({ preventScroll: true });
     });
+  }
+  show(item) {
+    const past = !item.live && !this.state.data.listed.includes(item) && item.geschlossen.slice(0, 7).replace('-', '.');
+    if (item.live) this.goto(item.id);
+    else if (past) this.setState(({ months }) => ({ ...CLEAN, months: { ...months, [past]: true } }), () => document.getElementById('aelter')?.scrollIntoView({ block: 'start', behavior: smooth() }));
+    else this.setState({ ...CLEAN, tab: item.state }, () => document.querySelector('.flt')?.scrollIntoView({ block: 'start', behavior: smooth() }));
   }
   changes = () => this.setState({ q: '' }, () => document.getElementById('aenderungen')?.scrollIntoView({ block: 'start', behavior: smooth() }));
   hit(item) { return norm(this.state.q).split(/\s+/).every((word) => item.text.includes(word)); }
@@ -155,8 +161,8 @@ class App extends Component {
   }
   groups({ listed, groups, old }) {
     const { tab, topic, q } = this.state, list = listed.filter((item) => TABS[tab][1](item) && this.hit(item) && (!topic || item.kategorie === topic));
-    if (!list.length && q.trim() && old.some((entry) => entry.list.some((item) => this.hit(item)))) return html`<div class="no"><h2>Nur in älteren Patches gefunden</h2></div>`;
-    if (!list.length) return html`<div class="no"><h2>${q.trim() ? `Nichts zu „${q.trim()}“` : 'Hier ist gerade nichts'}</h2>${(q || topic || tab !== 'now') && html`<${Text} onClick=${() => this.setState(CLEAN)}>${q ? 'Suche löschen' : 'Alles Aktuelle zeigen'}</${Text}>`}</div>`;
+    if (!list.length && q.trim() && old.some((entry) => entry.list.some((item) => this.hit(item) && (!topic || item.kategorie === topic)))) return html`<div class="no"><h2>Nur in älteren Patches gefunden</h2></div>`;
+    if (!list.length) return html`<div class="no"><h2>${q.trim() ? `Nichts zu „${q.trim()}“` : 'Hier ist gerade nichts'}</h2>${(q || topic || tab !== 'now') && html`<${Text} onClick=${() => this.setState(q ? { q: '' } : CLEAN)}>${q ? 'Suche löschen' : 'Alles Aktuelle zeigen'}</${Text}>`}</div>`;
     return groups.map(([name, cls, sub, test]) => { const part = list.filter(test); return part.length > 0 && html`<section key=${name} class="grp"><div class=${cls}><h2>${name}</h2><p class="sub">${sub}</p></div><div>${part.map((item) => this.entry(item))}</div></section>`; });
   }
   entry(item) {
@@ -171,23 +177,23 @@ class App extends Component {
     return html`<div class="dt"><div class="dc"><div><h3>Fakten</h3>${item.fakten.split(/\n+/).map((part) => html`<p>${part}</p>`)}</div>
         <div><h3>Verlauf</h3><ul class="hi">${item.steps.map((step) => html`<li><span>${data.short(step.at)}</span><span>${step.text} <${Step} of=${step}/> <small>${step.by}</small></span></li>`)}</ul></div></div>
       <div class="dc"><div><h3>Daten</h3><dl>${item.data.map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}</dl></div><div><h3>Quellen</h3><div class="src">${item.sources.map((source) => html`<${Source} of=${source}/>`)}</div></div></div>
-      ${cut === item.id ? html`<div class="snip" aria-hidden="true"><i class="rope"/><i class="rope"/></div>` : html`<div class="act">${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'erledigt')}>Erledigt</${Text}><${Text} on="bt" aria-expanded=${asking} onClick=${() => this.setState({ put: asking ? 0 : item.id }, () => document.querySelector('.sz')?.scrollIntoView({ block: 'nearest', behavior: smooth() }))}>${item.state === 'snooze' ? 'Pause ändern' : 'Zurückstellen'}</${Text}>`}
+      ${cut === item.id ? html`<div class="snip" aria-hidden="true"><i class="rope"/><i class="rope"/></div>` : html`<div class="act">${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'erledigt')}>Erledigt</${Text}><${Text} on="bt" aria-expanded=${asking} onClick=${() => this.setState({ put: asking ? 0 : item.id, until: '' }, () => document.querySelector('.sz')?.scrollIntoView({ block: 'nearest', behavior: smooth() }))}>${item.state === 'snooze' ? 'Pause ändern' : 'Zurückstellen'}</${Text}>`}
         ${item.state !== 'open' && html`<${Text} on="bt" onClick=${() => this.set(item, 'offen')}>${{ snooze: 'Jetzt zurückholen', wait: 'Wieder zu tun' }[item.state] || 'Wieder öffnen'}</${Text}>`}${item.live && html`<${Text} on="bt" onClick=${() => this.set(item, 'verworfen')}>Verwerfen</${Text}>`}</div>`}
       ${asking && html`<div class="sz"><p>${item.late ? 'Die Frist ist schon vorbei. Zurückstellen ändert daran nichts.' : `${item.due ? `Die Frist bleibt: ${data.full(item.due)}${item.due.includes('T') ? '.' : ''} ` : ''}Der Vorgang rückt so lange ans Ende der Liste und kommt um 09:00 zurück.`}</p>${data.options(item).map((option) => html`<${Text} onClick=${() => this.set(item, 'zurueckgestellt', option.day)}>${option.text}</${Text}>`)}
-        <form onSubmit=${(event) => { event.preventDefault(); const day = event.currentTarget.elements.bis.value; if (day >= data.tomorrow) this.set(item, 'zurueckgestellt', day); }}><label>oder bis <input type="date" name="bis" required min=${data.tomorrow} max="2199-12-31"/></label><button type="submit" class="lnk">Zurückstellen</button></form></div>`}</div>`;
+        <form onSubmit=${(event) => { event.preventDefault(); const day = event.currentTarget.elements.bis.value; if (day >= data.tomorrow) this.set(item, 'zurueckgestellt', day); }}><label>oder bis <input type="date" name="bis" required onInput=${(event) => this.setState({ until: event.target.value })} min=${data.tomorrow} max="2199-12-31"/></label><button type="submit" class="lnk">Zurückstellen</button></form>${item.due && !item.late && this.state.until > item.due.slice(0, 10) && html`<p class="hot">Das ist nach der Frist.</p>`}</div>`}</div>`;
   }
   log({ days }) {
     const { older, days: whole } = this.state, used = Object.entries(CHANGES).filter(([key]) => days.some((entry) => entry.steps.some((step) => step.kind === key)));
     return html`<section class="grp" id="aenderungen"><div><h2 class="t0">Änderungen</h2><p class="sub">Die letzten fünf Tage</p><ul class="lk">${used.map(([, [name, d, cls]]) => html`<li class=${cls}><${Icon} d=${d}/>${name}</li>`)}</ul>${days.some((entry) => entry.steps.some((step) => step.by.endsWith('für dich'))) && html`<p class="fd">„für dich“ heißt: Du hast es gesagt, ein Agent hat es eingetragen.</p>`}</div>
       <div class=${`cl${older ? '' : ' kz2'}${days.length === 1 ? ' one' : ''}`}>${days.map((entry) => { const shown = whole[entry.day] ? entry.steps : entry.steps.slice(0, PER_DAY);
-        return html`<div key=${entry.day}><h3>${entry.name}</h3><ul>${shown.map((step) => html`<li class=${CHANGES[step.kind][2]}><${Icon} d=${CHANGES[step.kind][1]} label=${CHANGES[step.kind][0]}/><span><button type="button" class="tl" onClick=${() => (step.item.live ? this.goto(step.item.id) : this.setState({ ...CLEAN, tab: step.item.state }))}>${step.title}</button> <small>${step.by}</small>${step.from && html`<br/><${Step} of=${step}/>`}</span></li>`)}</ul>
+        return html`<div key=${entry.day}><h3>${entry.name}</h3><ul>${shown.map((step) => html`<li class=${CHANGES[step.kind][2]}><${Icon} d=${CHANGES[step.kind][1]} label=${CHANGES[step.kind][0]}/><span><button type="button" class="tl" onClick=${() => this.show(step.item)}>${step.title}</button> <small>${step.by}</small>${step.from && html`<br/><${Step} of=${step}/>`}</span></li>`)}</ul>
           ${shown.length < entry.steps.length && html`<${Text} onClick=${() => this.setState({ days: { ...whole, [entry.day]: true } })}>${entry.steps.length - shown.length} weitere anzeigen</${Text}>`}</div>`; })}${!older && days.length > 2 && html`<${Text} on="lnk mb" onClick=${() => this.setState({ older: true })}>Ältere Änderungen anzeigen</${Text}>`}</div></section>`;
   }
   old({ old, short }) {
-    const { months, q } = this.state, found = old.map((entry) => ({ ...entry, list: entry.list.filter((item) => this.hit(item)) })).filter((entry) => entry.list.length);
+    const { months, q, topic } = this.state, found = old.map((entry) => ({ ...entry, list: entry.list.filter((item) => this.hit(item) && (!topic || item.kategorie === topic)) })).filter((entry) => entry.list.length);
     if (!found.length) return null;
-    return html`<section class="grp"><div><h2 class="t0">Ältere Patches</h2></div><div>${found.map((entry) => { const open = !!q.trim() || !!months[entry.name];
-      return html`<div class="old" key=${entry.name}><button type="button" aria-expanded=${open} onClick=${() => this.setState({ months: { ...months, [entry.name]: !open } })}><b>${entry.name}</b><span>${entry.text}</span></button>${open && html`<ul>${entry.list.map((item) => html`<li class=${item.tone}><${Icon} d=${CHANGES[item.state][1]} label=${CHANGES[item.state][0]}/><span>${item.titel} <small>${short(item.geschlossen)}${item.amount && `, ${item.amount}`}</small></span></li>`)}</ul>`}</div>`; })}</div></section>`;
+    return html`<section class="grp" id="aelter"><div><h2 class="t0">Ältere Patches</h2></div><div>${found.map((entry) => { const open = !!q.trim() || !!months[entry.name];
+      return html`<div class="old" key=${entry.name}><button type="button" aria-expanded=${open} onClick=${() => this.setState({ months: { ...months, [entry.name]: !open } })}><b>${entry.name}</b><span>${entry.text}</span></button>${open && html`<ul>${entry.list.map((item) => html`<li class=${item.tone}><${Icon} d=${CHANGES[item.state][1]} label=${CHANGES[item.state][0]}/><span>${item.titel} <small>${short(item.geschlossen)}${item.amount && `, ${item.amount}`}, ${item.steps[0].by}</small></span></li>`)}</ul>`}</div>`; })}</div></section>`;
   }
 }
 
