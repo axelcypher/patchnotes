@@ -1,11 +1,11 @@
-"""Changelog of the teams: a page to read and an MCP endpoint for the agents that write it."""
+"""Patch notes: a page to read and an MCP endpoint for the agents that write it. SITE chooses which page it is."""
 import logging
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, request
 
-from . import config, mcp
-from .store import Invalid, NotFound, Store
+from . import config, mcp, sites
+from .db import Invalid, NotFound
 
 VERSION = (Path(__file__).parent.parent / "VERSION").read_text(encoding="utf-8").strip()
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
@@ -14,38 +14,25 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; 
 def create_app(**overrides):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     app = Flask(__name__)
-    app.config.update(config.load(), VERSION=VERSION, MAX_CONTENT_LENGTH=1024 * 1024)
+    settings = config.load()
+    site = app.extensions["site"] = sites.find(overrides.get("SITE", settings["SITE"]))
+    app.config.update(settings, **site.settings(), VERSION=VERSION, MAX_CONTENT_LENGTH=1024 * 1024)
     app.config.update(overrides)
+    app.config["APP_NAME"] = app.config["APP_NAME"] or site.title
     app.json.ensure_ascii = False
     app.json.sort_keys = False
-    store = app.extensions["store"] = Store(app.config["DATABASE_PATH"], app.config["TZ"], app.config["KINDS"], app.config["API_KEY"])
+    store = app.extensions["store"] = site.store(app.config)
+    app.extensions["tools"] = site.tools(app.config)
     if app.config["SEED_FILE"]:
         app.logger.info("seed: %s entries imported", store.seed(app.config["SEED_FILE"]))
     if not app.config["API_KEY"]:
         app.logger.warning("No API_KEY is set: the MCP endpoint is off, nobody can add entries")
     app.register_blueprint(mcp.bp)
-
-    @app.get("/")
-    def page():
-        return render_template("index.html", name=app.config["APP_NAME"], version=VERSION)
-
-    @app.get("/api/window")
-    def window():
-        return jsonify(store.window(request.args.get("end"), _int("days", 15)))
-
-    @app.get("/api/search")
-    def search():
-        args = request.args
-        return jsonify(store.search(args.get("q", ""), args.get("team"), args.get("kind"), limit=_int("limit", 60), offset=_int("offset", 0)))
-
-    @app.get("/api/entries/<int:entry_id>")
-    def entry(entry_id):
-        found = store.entry(entry_id)
-        return (jsonify(error="withdrawn"), 404) if found.get("withdrawn") else jsonify(found)
+    app.register_blueprint(site.pages)
 
     @app.get("/health")
     def health():
-        store.teams()
+        store.ping()
         return jsonify(status="ok", version=VERSION)
 
     @app.errorhandler(Invalid)
@@ -61,15 +48,8 @@ def create_app(**overrides):
         response.headers["Content-Security-Policy"] = CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if not request.path.startswith("/static/"):
+        if not request.path.startswith(("/static/", "/site/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     return app
-
-
-def _int(name, default):
-    try:
-        return int(request.args.get(name, default))
-    except ValueError:
-        raise Invalid(f"{name} must be a whole number") from None

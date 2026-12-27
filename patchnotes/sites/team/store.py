@@ -6,16 +6,14 @@ disappears from the page and the search.
 import json
 import logging
 import re
-import sqlite3
-import unicodedata
-from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
+
+from ...db import FIRST_YEAR, Database, Invalid, NotFound, clean_text, fold, number, parse_day, stamp, utc, web_address
 
 LIMITS = {"team": 60, "title": 140, "text": 4000, "topic": 60, "agent": 80, "reason": 500, "summary": 600}
 MAX_LINKS = 30
 MAX_DAYS = 31
-FIRST_YEAR = 1970
 ENTRY_FIELDS = ("team", "kind", "title", "text", "topic", "links", "agent", "at", "day")
 log = logging.getLogger(__name__)
 
@@ -38,58 +36,9 @@ SCHEMA = [
     """,
 ]
 
-# Obvious secrets only: this is a safety net, not a scanner.
-SECRET = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bAKIA[0-9A-Z]{16}\b"
-    r"|\bsk-[A-Za-z0-9_-]{24,}|\bhvs\.[A-Za-z0-9_-]{20,}|\bxox[abpr]-[A-Za-z0-9-]{20,}|\bBearer [A-Za-z0-9._~+/-]{24,}"
-    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.")
-
-
-class Invalid(ValueError):
-    """The caller's data cannot be used; the message says what to change."""
-
-
-def fold(value):
-    return " ".join(unicodedata.normalize("NFC", str(value or "")).casefold().split())
-
-
-def _utc():
-    return datetime.now(timezone.utc)
-
-
-def _stamp(moment):
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 def _text(name, value, required=False, limit=None, lines=False):
-    if value is None:
-        value = ""
-    if not isinstance(value, str):
-        raise Invalid(f"{name} must be text")
-    value = unicodedata.normalize("NFC", value.replace("\r\n", "\n"))
-    value = value.strip() if lines else " ".join(value.split())
-    if any(ord(char) < 32 and char not in "\n\t" or 0xD800 <= ord(char) <= 0xDFFF for char in value):
-        raise Invalid(f"{name} contains control characters or broken characters")
-    if required and not value:
-        raise Invalid(f"{name} is missing")
-    limit = limit or LIMITS[name]
-    if len(value) > limit:
-        raise Invalid(f"{name} is too long: {len(value)} characters, at most {limit}")
-    if SECRET.search(value):
-        raise Invalid(f"{name} looks like it contains a secret (key, token or password); remove it")
-    return value
-
-
-def parse_day(value, name="day"):
-    try:
-        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            raise ValueError
-        day = date.fromisoformat(value)
-        if day.year < FIRST_YEAR:
-            raise ValueError
-        return day
-    except ValueError:
-        raise Invalid(f"{name} must be a date like 2026-01-31") from None
+    return clean_text(name, value, limit or LIMITS[name], required, lines)
 
 
 def _links_text(links):
@@ -110,14 +59,8 @@ def _links(value):
             item = {"url": item}
         if not isinstance(item, dict):
             raise Invalid("each link needs url and label")
-        url = _text("links.url", item.get("url"), True, 600)
-        try:
-            parts = urlsplit(url)
-            fine = parts.scheme in ("http", "https") and parts.hostname and not parts.username and not parts.password
-        except ValueError:
-            fine = False
-        if not fine or " " in url:
-            raise Invalid(f"not a usable http(s) address: {url}")
+        url = web_address("links.url", item.get("url"))
+        parts = urlsplit(url)
         label = _text("links.label", item.get("label"), False, 200)
         if not label:
             pull = re.fullmatch(r"/[^/]+/([^/]+)/(?:pull|issues)/(\d+)/?", parts.path)
@@ -127,61 +70,21 @@ def _links(value):
     return links
 
 
-class NotFound(Invalid):
-    """There is no such entry."""
+class Store(Database):
+    SCHEMA = SCHEMA
 
-
-class Store:
     def __init__(self, path, tz, kinds, key=""):
-        self.path, self.tz, self.kinds, self.key = str(path), tz, kinds, key
-        with self._open() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-        with self.write() as db:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > len(SCHEMA):
-                raise RuntimeError(f"The database is newer (schema {version}) than this version (schema {len(SCHEMA)})")
-            for number, script in enumerate(SCHEMA[version:], version + 1):
-                for statement in script.split(";"):
-                    if statement.strip():
-                        db.execute(statement)
-                db.execute(f"PRAGMA user_version={number}")
+        self.kinds = kinds
+        super().__init__(path, tz, key)
 
-    @contextmanager
-    def _open(self):
-        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
-        try:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys=ON")
-            db.create_function("fold", 1, fold, deterministic=True)
-            db.create_function("links_text", 1, _links_text, deterministic=True)
-            yield db
-        finally:
-            db.close()
-
-    @contextmanager
-    def write(self):
-        with self._open() as db:
-            db.execute("BEGIN IMMEDIATE")
-            try:
-                yield db
-            except BaseException:
-                db.execute("ROLLBACK")
-                raise
-            db.execute("COMMIT")
-
-    def _public(self, *values):
-        """Refuses the server's own key in anything the page or a tool could show."""
-        if self.key and any(self.key in value for value in values if value):
-            raise Invalid("the text contains the key of this server; remove it")
+    def _functions(self, db):
+        db.create_function("links_text", 1, _links_text, deterministic=True)
 
     # --- time
 
-    def today(self):
-        return _utc().astimezone(self.tz).date()
-
     def _when(self, at, day):
         """(day, at): a point in time if there is one, else only the day; without both it is now."""
-        now = _utc()
+        now = utc()
         if at not in (None, ""):
             try:
                 if not isinstance(at, str) or "T" not in at.replace(" ", "T"):
@@ -199,13 +102,13 @@ class Store:
             local = moment.astimezone(self.tz).date()
             if day and parse_day(day) != local:
                 raise Invalid(f"day {day} does not match at, which is on {local}")
-            return local.isoformat(), _stamp(moment)
+            return local.isoformat(), stamp(moment)
         if day:
             value = parse_day(day)
             if value > self.today():
                 raise Invalid("day lies in the future; entries describe finished work")
             return value.isoformat(), None
-        return self.today().isoformat(), _stamp(now)
+        return self.today().isoformat(), stamp(now)
 
     # --- teams
 
@@ -222,7 +125,7 @@ class Store:
         self._public(name)
         if db.execute("SELECT 1 FROM team_names WHERE key=?", (fold(name),)).fetchone():
             return False
-        team = db.execute("INSERT INTO teams(name, created_at) VALUES(?,?)", (name, _stamp(_utc()))).lastrowid
+        team = db.execute("INSERT INTO teams(name, created_at) VALUES(?,?)", (name, stamp(utc()))).lastrowid
         db.execute("INSERT INTO team_names VALUES(?,?)", (fold(name), team))
         return True
 
@@ -284,7 +187,7 @@ class Store:
         names = ", ".join(clean)
         marks = ",".join("?" * len(clean))
         new = db.execute(f"INSERT INTO entries(team_id, created_at, client, {names}) VALUES(?,?,?,{marks})",
-                         (team["id"], _stamp(_utc()), client, *clean.values())).lastrowid
+                         (team["id"], stamp(utc()), client, *clean.values())).lastrowid
         return self._entry(db, new), True
 
     def submit(self, entries, client=""):
@@ -306,7 +209,7 @@ class Store:
         return done
 
     def _own(self, db, entry_id, team):
-        row = db.execute("SELECT * FROM entries WHERE id=?", (_number("id", entry_id, 1),)).fetchone()
+        row = db.execute("SELECT * FROM entries WHERE id=?", (number("id", entry_id, 1),)).fetchone()
         if not row:
             raise Invalid(f"there is no entry {entry_id}")
         if row["team_id"] != self._team(db, team)["id"]:
@@ -317,7 +220,7 @@ class Store:
 
     def _keep(self, db, row):
         db.execute("INSERT INTO revisions(entry_id, replaced_at, state) VALUES(?,?,?)",
-                   (row["id"], _stamp(_utc()), json.dumps(dict(row), ensure_ascii=False)))
+                   (row["id"], stamp(utc()), json.dumps(dict(row), ensure_ascii=False)))
 
     def update(self, entry_id, team, changes):
         changes = {name: value for name, value in changes.items() if value is not None}  # null means: not given
@@ -335,7 +238,7 @@ class Store:
                 raise Invalid(f"entry {same['id']} of the same day already has this title")
             self._keep(db, row)
             fields = ", ".join(f"{name}=?" for name in clean)
-            db.execute(f"UPDATE entries SET {fields}, updated_at=? WHERE id=?", (*clean.values(), _stamp(_utc()), row["id"]))
+            db.execute(f"UPDATE entries SET {fields}, updated_at=? WHERE id=?", (*clean.values(), stamp(utc()), row["id"]))
             return self._entry(db, row["id"])
 
     def withdraw(self, entry_id, team, reason):
@@ -344,7 +247,7 @@ class Store:
         with self.write() as db:
             row = self._own(db, entry_id, team)
             self._keep(db, row)
-            db.execute("UPDATE entries SET withdrawn_at=?, withdrawn_reason=? WHERE id=?", (_stamp(_utc()), reason, row["id"]))
+            db.execute("UPDATE entries SET withdrawn_at=?, withdrawn_reason=? WHERE id=?", (stamp(utc()), reason, row["id"]))
             return self._entry(db, row["id"])
 
     def _shape(self, row):
@@ -363,13 +266,13 @@ class Store:
 
     def entry(self, entry_id):
         with self._open() as db:
-            entry = self._entry(db, _number("id", entry_id, 1))
+            entry = self._entry(db, number("id", entry_id, 1))
         if not entry:
             raise NotFound(f"there is no entry {entry_id}")
         return entry
 
     def search(self, query="", team=None, kind=None, first=None, last=None, limit=30, offset=0):
-        limit, offset = _number("limit", limit, 1, 200), _number("offset", offset, 0)
+        limit, offset = number("limit", limit, 1, 200), number("offset", offset, 0)
         where, values = ["e.withdrawn_at IS NULL"], []
         words = fold(_text("query", query, limit=200)).split()
         if len(words) > 12:
@@ -403,17 +306,17 @@ class Store:
         text = _text("summary", text)
         self._public(text)
         with self.write() as db:
-            db.execute("INSERT INTO summary_revisions(day, text, replaced_at) SELECT day, text, ? FROM summaries WHERE day=?", (_stamp(_utc()), day.isoformat()))
+            db.execute("INSERT INTO summary_revisions(day, text, replaced_at) SELECT day, text, ? FROM summaries WHERE day=?", (stamp(utc()), day.isoformat()))
             if text:
                 db.execute("INSERT INTO summaries VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET text=excluded.text, updated_at=excluded.updated_at",
-                           (day.isoformat(), text, _stamp(_utc())))
+                           (day.isoformat(), text, stamp(utc())))
             else:
                 db.execute("DELETE FROM summaries WHERE day=?", (day.isoformat(),))
         return {"day": day.isoformat(), "text": text}
 
     def window(self, last=None, days=15):
         """Everything the page needs for `days` days up to and including `last`."""
-        days = _number("days", days, 1, MAX_DAYS)
+        days = number("days", days, 1, MAX_DAYS)
         today = self.today()
         last = min(parse_day(last, "end"), today) if last else today
         try:
@@ -455,11 +358,5 @@ class Store:
                         log.warning("%s, entry %s left out: entry %s has the same team, day and title", path, number, stored["id"])
                 except Invalid as error:
                     raise Invalid(f"{path}, entry {number}: {error}") from None
-            db.execute("INSERT INTO seeds VALUES(?,?)", (data["name"], _stamp(_utc())))
+            db.execute("INSERT INTO seeds VALUES(?,?)", (data["name"], stamp(utc())))
         return new
-
-
-def _number(name, value, low, high=2**53):
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise Invalid(f"{name} must be a whole number from {low}" + (f" to {high}" if high < 2**53 else ""))
-    return value

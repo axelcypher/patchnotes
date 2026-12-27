@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from patchnotes import create_app
-from patchnotes.config import DEFAULT_KINDS, parse_kinds
-from patchnotes.store import Invalid, Store
+from patchnotes.sites.team.config import DEFAULT_KINDS, parse_kinds
+from patchnotes.sites.team.store import Invalid, Store
 
 KEY = "k" * 40
 KINDS = parse_kinds(DEFAULT_KINDS)
