@@ -671,6 +671,9 @@ class Store(Categories, Database):
                 except Invalid as error:
                     raise Invalid(f"{path}, entry {place}: {error}") from None
             for item in data.get("patches", []):
-                self._set_patch(db, item["woche"], item["satz"])
+                if "monat" in item:  # a file from the time of the monthly patches
+                    db.execute("INSERT OR IGNORE INTO month_patches VALUES(?,?,?)", (item["monat"].replace("-", "."), _text("satz", item["satz"]), stamp(utc())))
+                else:
+                    self._set_patch(db, item["woche"], item["satz"])
             db.execute("INSERT INTO seeds VALUES(?,?)", (data["name"], stamp(utc())))
         return len(data["eintraege"])

@@ -281,9 +281,10 @@ def test_patch_sentence(client):
 def test_seed_runs_once(tmp_path, clock):
     seed = tmp_path / "seed.json"
     entry = {key: value for key, value in story(geprueft=True).items() if key not in ("status", "client_request_id")}
-    seed.write_text(json.dumps({"name": "a", "kategorien": [{"name": "Natur", "farbton": 1, "symbol": "blatt"}], "eintraege": [entry], "patches": [{"woche": "2026.KW15", "satz": "Ruhig."}]}))
+    seed.write_text(json.dumps({"name": "a", "kategorien": [{"name": "Natur", "farbton": 1, "symbol": "blatt"}], "eintraege": [entry], "patches": [{"woche": "2026.KW15", "satz": "Ruhig."}, {"monat": "2026.03", "satz": "Stiller Monat."}]}))
     store = Store(tmp_path / "s.db", ZONE)
     assert store.seed(seed) == 1 and store.seed(seed) == 0
+    assert store.patch()["monate"] == [{"monat": "2026.03", "satz": "Stiller Monat."}] and [item["woche"] for item in store.patch()["wochen"]] == ["2026.KW19", "2026.KW15"]
     assert store.update(1, 1, {"text": "Neu."})["status"] == "pruefung"
 
 
