@@ -1,17 +1,18 @@
 """World events as patch notes: stories with steps, sources, revisions and a review for delicate ones.
 
 A story is one JSON state per revision. `head` is the newest revision, `live` the one the page shows; they differ
-while a change waits for its review. `published` keeps the last public revision per month: a story stands in the month
-of its last step that has happened, and a month that is over keeps its version when the story goes on.
+while a change waits for its review. `published` keeps the last public revision per week: a story stands in the week
+of its last step that has happened, and a week that is over keeps its version when the story goes on.
 """
 import hashlib
 import json
+from datetime import timedelta
 
 from ...categories import TABLE as CATEGORIES
 from ...categories import Categories
 from ...db import Database, Invalid, NotFound, clean_text, fold, number, parse_day, stamp, utc, web_address
 from . import places
-from .dates import month_of, parse, parse_month
+from .dates import days_of, parse, parse_week, week_of, weeks_of_month
 
 KINDS = {"neu": "Neu", "geaendert": "Geändert", "behoben": "Behoben", "offen": "Offen"}
 STATUS = ("entwurf", "pruefung", "online")
@@ -27,6 +28,43 @@ SOURCE_FIELDS = ("url", "herausgeber", "veroeffentlicht_am", "belegstelle")
 # Changing only these never needs a new review: they say nothing about the event itself.
 LOOKS = ("kategorie", "skala_ende", "lat", "lon", "zweiter_lat", "zweiter_lon", "ort_gefunden", "zweiter_ort_gefunden", "umlaufbahn", "hervorheben", "suchworte", "naechste_schritt_id")
 WORD = 4
+
+def happened(state):
+    return [step for step in state["schritte"] if step["stand"] == "passiert"]
+
+
+def planned(state):
+    return [step for step in state["schritte"] if step["stand"] == "geplant"]
+
+
+def day_of(state):
+    """The day of an entry is that of its last step that has happened; None while all of it is planned."""
+    return max((step["von"] for step in happened(state)), default=None)
+
+
+def _into_week(db, story_id, revision, state, at):
+    """Makes a public revision the version of the week of its last step."""
+    day = day_of(state)
+    week = week_of(day) if day else ""
+    # a corrected date can leave a week in which nothing of the story has happened
+    first = min((week_of(step["von"]) for step in happened(state)), default="")
+    db.execute("DELETE FROM published WHERE story_id=? AND (week>? OR week<?)", (story_id, week, first))
+    if day:
+        db.execute("INSERT INTO published VALUES(?,?,?,?) ON CONFLICT(story_id, week) DO UPDATE SET revision=excluded.revision, at=excluded.at", (story_id, week, revision, at))
+
+
+def _weekly(db):
+    """Patches were monthly before. The weeks are built from all revisions that were public; the sentences about months stay."""
+    db.execute("DROP TABLE published")
+    db.execute("CREATE TABLE published (story_id INTEGER NOT NULL REFERENCES stories(id), week TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (story_id, week))")
+    db.execute("ALTER TABLE patches RENAME TO month_patches")
+    db.execute("CREATE TABLE patches (week TEXT PRIMARY KEY, text TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    db.execute("ALTER TABLE patch_revisions RENAME COLUMN month TO patch")
+    rows = db.execute("SELECT r.*, (SELECT MAX(v.decided_at) FROM reviews v WHERE v.story_id=r.story_id AND v.revision=r.revision) AS decided"
+                      " FROM revisions r WHERE r.status='online' ORDER BY r.story_id, r.revision").fetchall()
+    for row in rows:
+        _into_week(db, row["story_id"], row["revision"], json.loads(row["state"]), row["decided"] or row["created_at"])
+
 
 SCHEMA = [CATEGORIES + """;
     CREATE TABLE stories (
@@ -47,7 +85,8 @@ SCHEMA = [CATEGORIES + """;
     CREATE TABLE patch_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL, text TEXT NOT NULL, replaced_at TEXT NOT NULL);
     CREATE TABLE seeds (name TEXT PRIMARY KEY, imported_at TEXT NOT NULL)
     """,
-    "ALTER TABLE categories ADD COLUMN place INTEGER"]  # set by the editor: these come first on the page
+    "ALTER TABLE categories ADD COLUMN place INTEGER",  # set by the editor: these come first on the page
+    _weekly]
 
 
 def _text(name, value, required=False, lines=False):
@@ -95,19 +134,6 @@ def _sources(value, needed):
         out.append({"url": web_address("quellen.url", item.get("url"), 1000), "herausgeber": _text("herausgeber", item.get("herausgeber"), True),
                     "veroeffentlicht_am": parse_day(day, "veroeffentlicht_am").isoformat() if day else None, "belegstelle": _text("belegstelle", item.get("belegstelle"))})
     return out
-
-
-def happened(state):
-    return [step for step in state["schritte"] if step["stand"] == "passiert"]
-
-
-def planned(state):
-    return [step for step in state["schritte"] if step["stand"] == "geplant"]
-
-
-def day_of(state):
-    """The day of an entry is that of its last step that has happened; None while all of it is planned."""
-    return max((step["von"] for step in happened(state)), default=None)
 
 
 def _words(*texts):
@@ -251,15 +277,9 @@ class Store(Categories, Database):
     # --- writing
 
     def _publish(self, db, story_id, revision, state):
-        now, day = stamp(utc()), day_of(state)
         db.execute("UPDATE stories SET live=?, status='online' WHERE id=?", (revision, story_id))
         db.execute("UPDATE revisions SET status='online' WHERE story_id=? AND revision=?", (story_id, revision))
-        month = month_of(day) if day else ""
-        # a corrected date can leave a month in which nothing of the story has happened
-        first = min((month_of(step["von"]) for step in happened(state)), default="")
-        db.execute("DELETE FROM published WHERE story_id=? AND (month>? OR month<?)", (story_id, month, first))
-        if day:
-            db.execute("INSERT INTO published VALUES(?,?,?,?) ON CONFLICT(story_id, month) DO UPDATE SET revision=excluded.revision, at=excluded.at", (story_id, month, revision, now))
+        _into_week(db, story_id, revision, state, stamp(utc()))
 
     @staticmethod
     def _content(state):
@@ -498,7 +518,7 @@ class Store(Categories, Database):
             if wanted > row["head"]:
                 raise NotFound("there is no such revision")
             out = self._out(db, row, self._load(db, row["id"], wanted)) | {"gezeigte_revision": wanted, "historie": history}
-            out["monatsstaende"] = {item["month"]: item["revision"] for item in db.execute("SELECT month, revision FROM published WHERE story_id=? ORDER BY month", (row["id"],))}
+            out["wochenstaende"] = {item["week"]: item["revision"] for item in db.execute("SELECT week, revision FROM published WHERE story_id=? ORDER BY week", (row["id"],))}
             if row["withdrawn_at"]:
                 out["zurueckgezogen_weil"] = row["withdrawn_reason"]
             return out
@@ -523,7 +543,7 @@ class Store(Categories, Database):
             return [self._out(db, row, state, short=True) for row, state in found]
 
     def similar(self, topic, people="", place="", sources=()):
-        """Stories that may tell the same event, over all months: same source, same place, common words."""
+        """Stories that may tell the same event, over all weeks: same source, same place, common words."""
         if not isinstance(sources, (list, tuple)) or not all(isinstance(url, str) for url in sources):
             raise Invalid("quellen must be a list of addresses")
         words = _words(clean_text("thema", topic, 300, True), clean_text("beteiligte", people, 300))
@@ -570,18 +590,18 @@ class Store(Categories, Database):
                 count[state["kategorie"]] = count.get(state["kategorie"], 0) + 1
             return [{**self._category_out(row), "eintraege": count.get(row["id"], 0)} for row in db.execute("SELECT * FROM categories ORDER BY id")]
 
-    def _set_patch(self, db, month, text):
-        month, text = parse_month(month), _text("satz", text)
-        if month > month_of(self.today().isoformat()):
-            raise Invalid("monat lies in the future")
+    def _set_patch(self, db, week, text):
+        week, text = parse_week(week), _text("satz", text)
+        if week > week_of(self.today().isoformat()):
+            raise Invalid("woche lies in the future")
         self._public(text)
-        db.execute("INSERT INTO patch_revisions(month, text, replaced_at) SELECT month, text, ? FROM patches WHERE month=?", (stamp(utc()), month))
-        db.execute("INSERT INTO patches VALUES(?,?,?) ON CONFLICT(month) DO UPDATE SET text=excluded.text, updated_at=excluded.updated_at", (month, text, stamp(utc())))
-        return {"ergebnis": "gespeichert", "monat": month, "satz": text}
+        db.execute("INSERT INTO patch_revisions(patch, text, replaced_at) SELECT week, text, ? FROM patches WHERE week=?", (stamp(utc()), week))
+        db.execute("INSERT INTO patches VALUES(?,?,?) ON CONFLICT(week) DO UPDATE SET text=excluded.text, updated_at=excluded.updated_at", (week, text, stamp(utc())))
+        return {"ergebnis": "gespeichert", "woche": week, "satz": text}
 
-    def set_patch(self, month, text):
+    def set_patch(self, week, text):
         with self.write() as db:
-            return self._set_patch(db, month, text)
+            return self._set_patch(db, week, text)
 
     # --- the page
 
@@ -593,34 +613,40 @@ class Store(Categories, Database):
                             "quellen": [{name: source[name] for name in ("url", "herausgeber", "veroeffentlicht_am")} for source in step["quellen"]]} for step in state["schritte"]]
         return out
 
-    def patch(self, month=None, story_id=None):
-        """Everything the page needs for one month. Without a month it is the current one, or the last one with
-        entries while the new month is still empty."""
+    def patch(self, week=None, story_id=None):
+        """Everything the page needs for one week. Without a week it is the current one, or the last one with
+        entries while the new week is still empty."""
         today = self.today().isoformat()
-        now = month_of(today)
+        now = week_of(today)
         with self._open() as db:
-            counts = {row["month"]: row["n"] for row in db.execute("SELECT p.month, COUNT(*) AS n FROM published p JOIN stories s ON s.id=p.story_id WHERE s.withdrawn_at IS NULL GROUP BY p.month")}
-            texts = {row["month"]: row["text"] for row in db.execute("SELECT month, text FROM patches WHERE text<>''")}
+            counts = {row["week"]: row["n"] for row in db.execute("SELECT p.week, COUNT(*) AS n FROM published p JOIN stories s ON s.id=p.story_id WHERE s.withdrawn_at IS NULL GROUP BY p.week")}
+            texts = {row["week"]: row["text"] for row in db.execute("SELECT week, text FROM patches WHERE text<>''")}
             newest = now if now in counts or not counts else max(counts)
-            if month:
-                month = parse_month(month)
+            month = weeks_of_month(week) if week else None
+            if month:  # an old address: the last week of that month with entries
+                week = max((item for item in counts if month[0] <= item <= month[1]), default=month[1])
+            elif week:
+                week = parse_week(week)
             elif story_id:
-                row = db.execute("SELECT MAX(p.month) AS month FROM published p JOIN stories s ON s.id=p.story_id WHERE s.id=? AND s.withdrawn_at IS NULL", (story_id,)).fetchone()
-                month = row["month"]
-            month = month or newest
+                row = db.execute("SELECT MAX(p.week) AS week FROM published p JOIN stories s ON s.id=p.story_id WHERE s.id=? AND s.withdrawn_at IS NULL", (story_id,)).fetchone()
+                week = row["week"]
+            week = week or newest
             rows = db.execute("SELECT s.*, r.state AS state, p.at AS at FROM published p JOIN stories s ON s.id=p.story_id JOIN revisions r ON r.story_id=p.story_id AND r.revision=p.revision"
-                              " WHERE p.month=? AND s.withdrawn_at IS NULL ORDER BY s.id", (month,)).fetchall()
+                              " WHERE p.week=? AND s.withdrawn_at IS NULL ORDER BY s.id", (week,)).fetchall()
             entries = [self._shown(row, json.loads(row["state"])) for row in rows]
-            coming = [] if month != newest else sorted(
+            coming = [] if week != newest else sorted(
                 ({"id": row["id"], "kurzname": state["kurzname"], "titel": state["titel"], "kategorie": state["kategorie"], "story": state["text"], "passiert": bool(happened(state)),
-                  "monat": month_of(day_of(state)) if day_of(state) else None, **{name: step[name] for name in ("datum", "von", "bis", "text")},
+                  "woche": week_of(day_of(state)) if day_of(state) else None, **{name: step[name] for name in ("datum", "von", "bis", "text")},
                   "quellen": [{name: source[name] for name in ("url", "herausgeber")} for source in step["quellen"]]}
                  for row, state in self._heads(db, live=True) for step in planned(state) if step["bis"] >= today or not happened(state)), key=lambda item: (item["bis"], item["von"], item["id"]))
             used = {entry["kategorie"] for entry in entries} | {item["kategorie"] for item in coming}
             categories = {row["id"]: self._category_out(row) for row in db.execute("SELECT * FROM categories") if row["id"] in used}
-        return {"heute": today, "monat": month, "aktuell": newest, "stand": max((row["at"] for row in rows), default=None), "satz": texts.get(month, ""),
+            months = [{"monat": row["month"], "satz": row["text"]} for row in db.execute("SELECT month, text FROM month_patches WHERE text<>'' ORDER BY month DESC")]
+        first, last = days_of(week)
+        return {"heute": today, "woche": week, "von": first, "bis": last, "folgende": week_of((parse_day(last) + timedelta(days=1)).isoformat()), "aktuell": newest, "stand": max((row["at"] for row in rows), default=None), "satz": texts.get(week, ""),
                 "kategorien": categories, "eintraege": entries, "naechste": coming,
-                "monate": [{"monat": item, "satz": texts.get(item, ""), "eintraege": counts.get(item, 0)} for item in sorted(set(counts) | set(texts), reverse=True)]}
+                "wochen": [dict(zip(("von", "bis"), days_of(item)), woche=item, satz=texts.get(item, ""), eintraege=counts.get(item, 0)) for item in sorted(set(counts) | set(texts), reverse=True)],
+                "monate": months}  # sentences from the time of the monthly patches
 
     # --- first import
 
@@ -644,6 +670,6 @@ class Store(Categories, Database):
                 except Invalid as error:
                     raise Invalid(f"{path}, entry {place}: {error}") from None
             for item in data.get("patches", []):
-                self._set_patch(db, item["monat"], item["satz"])
+                self._set_patch(db, item["woche"], item["satz"])
             db.execute("INSERT INTO seeds VALUES(?,?)", (data["name"], stamp(utc())))
         return len(data["eintraege"])

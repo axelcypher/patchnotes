@@ -6,7 +6,7 @@ installation is one site with its own database, chosen with `SITE`:
 | `SITE` | Content | Look |
 | --- | --- | --- |
 | `team` (default) | Changelog of teams: what was done when and by whom | page of the teams, see below |
-| `reallife` | World events as a monthly patch, with sources, planned steps and a review for delicate ones | globe, timeline, entries |
+| `reallife` | World events as a weekly patch, with sources, planned steps and a review for delicate ones | globe, timeline, entries |
 | `personal` | Personal matters with deadlines and reminders. **Private**, see below | deadlines as burning fuses, groups by urgency, changes |
 
 They share the core (database helpers, MCP protocol, fonts, dark and light design); every site brings its own rules,
@@ -28,8 +28,8 @@ default with a light mode, and works on phones.
 
 ## Site `reallife`
 
-- **Page:** the month as a patch, a globe with the places (day and night by the real time), a month that can be played, a timeline, entries by free categories, the next updates and older patches. `/?patch=2026.12` is a month, `/?eintrag=5` an entry
-- **Stories:** one event with its steps (happened, planned, cancelled), every step with sources. A story stands in the month of its last step that happened; a month that is over keeps its version
+- **Page:** the week as a patch, a globe with the places (day and night by the real time), a week that can be played, a timeline, entries by free categories, the next updates and older patches. `/?patch=2026.KW53` is a week (ISO, Monday to Sunday), `/?eintrag=5` an entry
+- **Stories:** one event with its steps (happened, planned, cancelled), every step with sources. A story stands in the week of its last step that happened; a week that is over keeps its version
 - **Review:** a story can be sent to a review and goes online once it is approved. Later changes of its content go there again, the approved version stays online meanwhile
 - **Places:** found in a bundled list, no service is asked
 

@@ -1,10 +1,10 @@
 import { Component, html, render } from '/static/vendor/preact-htm.js';
 import { SYMBOLS } from '/static/symbols.js';
 import { Globe } from './globe.js';
-import { KINDS, MONTHS, longDate, matches, monthName, prepare, track } from './view.js';
+import { KINDS, MONTHS, longDate, matches, prepare, range, track } from './view.js';
 
 const FEW = 5, LONG = 8; // up to FEW entries stand open and without filters; more than LONG rows are shortened on phones
-const STEP = 1500; // ms per entry while the month plays
+const STEP = 1500; // ms per entry while the week plays
 const paths = { sun: 'M11 3a8 8 0 0 1 0 16z', play: 'M5 2.5v13l11-6.5z', pause: 'M5 3h3v12H5zM11 3h3v12h-3z' };
 const Icon = ({ d, size = 16, width = 1.6, label }) => html`<svg width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width=${width} role=${label ? 'img' : null} aria-label=${label} aria-hidden=${label ? null : 'true'}><path d=${d}/></svg>`;
 const Kind = ({ item, plain }) => html`<${Icon} d=${KINDS[item.art][1]} width=${2} label=${plain ? null : KINDS[item.art][0]}/>`;
@@ -13,6 +13,7 @@ const Scale = ({ of }) => of && html`<span class="ba" aria-hidden="true"><span>0
 const Sources = ({ of }) => of.map((source, n) => html`${n ? ', ' : ' '}<a href=${source.url} target="_blank" rel="noopener noreferrer">${source.herausgeber}${source.published && `, ${source.published}`}</a>`);
 const stepKey = (step) => `${step.id}-${step.von}-${step.text}`;
 const color = (hue) => ({ '--h': hue });
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const address = (query) => { const text = new URLSearchParams(query).toString(); return text ? `/?${text}` : '/'; };
 const CLEAN = { topic: '', kind: '', q: '', open: {}, active: 0, playing: false, all: false, coming: '' };
@@ -46,23 +47,23 @@ class App extends Component {
     if (first && active) this.globe.flyTo(this.item(active));
   }
 
-  // --- loading a month
+  // --- loading a week
 
   open(search) { return this.load(new URLSearchParams(search)); }
-  /** Back and forward. Within a month everything stays as it is, only the chosen entry changes; a jump to a heading changes nothing. */
+  /** Back and forward. Within a week everything stays as it is, only the chosen entry changes; a jump to a heading changes nothing. */
   travel() {
     if (location.search === this.search) return;
     const query = new URLSearchParams(location.search), entry = Number(query.get('eintrag')) || 0, { patch, error } = this.state;
-    if (this.busy || error || !patch || (query.get('patch') || patch.newest) !== patch.month || (entry && !this.item(entry))) { this.open(location.search); return; }
+    if (this.busy || error || !patch || (query.get('patch') || patch.newest) !== patch.week || (entry && !this.item(entry))) { this.open(location.search); return; }
     this.search = location.search;
     if (entry) this.pick(entry); else this.back();
     if (entry) this.setState(({ open }) => ({ open: { ...open, [entry]: true } }));
   }
   async load(query, quiet) {
     if (!quiet) { this.search = location.search; this.busy = true; }
-    const month = query.get('patch'), entry = Number(query.get('eintrag')) || 0, wanted = (this.wanted = {});
+    const week = query.get('patch'), entry = Number(query.get('eintrag')) || 0, wanted = (this.wanted = {});
     try {
-      const answer = await fetch(`/api/patch?${new URLSearchParams({ ...(month && { monat: month }), ...(entry && { eintrag: entry }) })}`);
+      const answer = await fetch(`/api/patch?${new URLSearchParams({ ...(week && { woche: week }), ...(entry && { eintrag: entry }) })}`);
       if (!answer.ok) throw new Error(answer.status < 500 ? 'Diesen Patch gibt es nicht.' : 'Der Server meldet einen Fehler.');
       const patch = prepare(await answer.json());
       if (wanted !== this.wanted) return;
@@ -71,7 +72,7 @@ class App extends Component {
       if (!quiet && entry && !found && !ahead) throw new Error('Diesen Eintrag gibt es nicht.');
       this.loaded = Date.now();
       clearTimeout(this.timer);
-      document.title = `${document.body.dataset.name} ${patch.month}`;
+      document.title = `${document.body.dataset.name} ${patch.week}`;
       this.setState({ ...(quiet ? {} : CLEAN), patch, error: '', day: patch.last, playing: false }, () => {
         if (quiet || !entry) return;
         if (found) this.goto(entry, false);
@@ -93,7 +94,7 @@ class App extends Component {
 
   // --- choosing entries and days
 
-  link(id) { const { patch } = this.state; return address({ ...(patch.current ? {} : { patch: patch.month }), eintrag: id }).slice(1); }
+  link(id) { const { patch } = this.state; return address({ ...(patch.current ? {} : { patch: patch.week }), eintrag: id }).slice(1); }
   item(id) { return this.state.patch.items.find((item) => item.id === id); }
   browsing() { return this.state.playing || this.state.day !== this.state.patch.last; }
   stop() { clearTimeout(this.timer); if (this.state.playing) this.setState({ playing: false }); }
@@ -154,16 +155,16 @@ class App extends Component {
   render(_, { patch, error, light }) {
     if (error) return html`<div class="rl">${this.bar(light, [])}<main class="w"><section class="msg"><h1>Das hat nicht geklappt</h1><p>${error}</p><p><a class="lnk" href="/">Zum aktuellen Patch</a></p></section></main></div>`;
     if (!patch) return html`<div class="rl"><p class="w wait" role="status">Wird geladen …</p></div>`;
-    const some = patch.items.length > 0, more = patch.coming.length > 0 || patch.months.length > 1;
+    const some = patch.items.length > 0, older = patch.weeks.length > 1 || patch.months.length > 0, more = patch.coming.length > 0 || older;
     return html`<div class="rl">
       <header class="hero"><a class="skip" href="#eintraege">Zu den Einträgen</a>
-        ${this.bar(light, [...(some ? [['#verlauf', 'Verlauf'], ['#eintraege', 'Einträge']] : []), ...(patch.months.length > 1 ? [['#archiv', 'Archiv']] : [])])}
+        ${this.bar(light, [...(some ? [['#verlauf', 'Verlauf'], ['#eintraege', 'Einträge']] : []), ...(older ? [['#archiv', 'Archiv']] : [])])}
         <div class="w hg">${this.intro(patch)}
           <div class="globe" ref=${this.setBox}><canvas ref=${this.setCanvas} tabindex="0" role="img" aria-label="Globus mit den Orten der Ereignisse, mit den Pfeiltasten drehbar"/>${patch.items.filter((item) => !item.world).map((item, n) => this.pin(item, n))}</div>
         </div></header>
       ${some && this.timeline(patch)}
-      <main class="w" id="eintraege">${some ? this.entries(patch) : html`<section class="msg"><h2>Noch keine Einträge</h2><p>Für ${monthName(patch.month)} ist bisher nichts eingetragen.</p></section>`}
-        ${more && html`<div class=${patch.coming.length && patch.months.length > 1 ? 'end' : 'end solo'}>${patch.coming.length > 0 && this.coming(patch)}${patch.months.length > 1 && this.archive(patch)}</div>`}</main>
+      <main class="w" id="eintraege">${some ? this.entries(patch) : html`<section class="msg"><h2>Noch keine Einträge</h2><p>Für ${patch.name} (${range(patch.from, patch.to)}) ist bisher nichts eingetragen.</p></section>`}
+        ${more && html`<div class=${patch.coming.length && older ? 'end' : 'end solo'}>${patch.coming.length > 0 && this.coming(patch)}${older && this.archive(patch)}</div>`}</main>
       <footer class="foot"><div class="w"><span>Quellen stehen bei jedem Schritt.</span><span>Karte: Natural Earth. Orte: <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 4.0.</span></div></footer>
     </div>`;
   }
@@ -173,13 +174,13 @@ class App extends Component {
   }
   intro(patch) {
     const { day, playing } = this.state, browsing = this.browsing(), item = this.item(this.state.active);
-    const text = day <= patch.length ? longDate(`${patch.month.replace('.', '-')}-${String(day).padStart(2, '0')}`) : '', label = !browsing && patch.current && patch.today === day ? `Heute, ${text}` : text;
+    const text = day <= patch.length ? longDate(patch.dayAt(day)) : '', label = !browsing && patch.current && patch.today === day ? `Heute, ${text}` : text;
     const stand = patch.updated && new Date(patch.updated), count = `${patch.items.length} ${patch.items.length === 1 ? 'Eintrag' : 'Einträge'}`;
-    return html`<div class="txt"><h1>Patch ${patch.month}</h1>
+    return html`<div class="txt"><h1>Patch ${patch.week}</h1>
       ${patch.lead && html`<p class="lead">${patch.lead}</p>`}
-      <p class="meta">${stand ? `Stand ${stand.getDate()}. ${MONTHS[stand.getMonth()]} ${stand.getFullYear()}, ${count}.` : ''}${!patch.current && html` <a href=${address({})} onClick=${(event) => this.visit(event, {})}>Zum aktuellen Patch</a>`}</p>
+      <p class="meta">${range(patch.from, patch.to)}. ${stand ? `Stand ${stand.getDate()}. ${MONTHS[stand.getMonth()]} ${stand.getFullYear()}, ${count}.` : ''}${!patch.current && html` <a href=${address({})} onClick=${(event) => this.visit(event, {})}>Zum aktuellen Patch</a>`}</p>
       ${patch.items.length > 0 && html`<div class="play"><button class="pb" type="button" aria-label=${playing ? 'Anhalten' : `${patch.name} abspielen`} onClick=${this.play}><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d=${playing ? paths.pause : paths.play}/></svg></button><div><b>${label}</b><span>${playing ? 'Anhalten' : `${patch.name} abspielen`}</span></div>
-        ${patch.last > 1 && html`<input type="range" style=${{ '--p': `${((day - 1) / (patch.last - 1)) * 100}%` }} min="1" max=${patch.last} value=${day} onInput=${(event) => { clearTimeout(this.timer); this.toDay(Number(event.target.value)); }} aria-label=${`Tag im ${patch.name}`} aria-valuetext=${label}/>`}</div>
+        ${patch.last > 1 && html`<input type="range" style=${{ '--p': `${((day - 1) / (patch.last - 1)) * 100}%` }} min="1" max=${patch.last} value=${day} onInput=${(event) => { clearTimeout(this.timer); this.toDay(Number(event.target.value)); }} aria-label=${`Tag in ${patch.name}`} aria-valuetext=${label}/>`}</div>
       <div class=${patch.items.length <= FEW ? 'cap few' : 'cap'} aria-live=${playing ? 'off' : 'polite'}>${browsing ? this.dayList(day) : item ? this.one(item) : this.latest(patch)}</div>`}</div>`;
   }
   line(item, text, current) { return html`<button type="button" key=${item.id} class=${current ? 'ln h cur' : 'ln h'} style=${color(item.hue)} onClick=${() => this.goto(item.id)}><${Kind} item=${item}/><b>${item.kurzname}</b><span>${text}</span></button>`; }
@@ -189,7 +190,7 @@ class App extends Component {
   }
   dayList(day) {
     const list = this.onDay(day), { topic, kind, q } = this.state;
-    return html`<div class="day">${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">${topic || kind || q.trim() ? 'An diesem Tag steht nichts zur Auswahl.' : 'An diesem Tag steht nichts im Patch.'}</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Monatsende'}</button></div>`;
+    return html`<div class="day">${list.map((item) => this.line(item, item.steps.find((step) => step.at === day).text, item.id === this.state.active))}${!list.length && html`<p class="hint">${topic || kind || q.trim() ? 'An diesem Tag steht nichts zur Auswahl.' : 'An diesem Tag steht nichts im Patch.'}</p>`}<button type="button" class="lnk" onClick=${this.back}>${this.state.patch.current ? 'Zurück zu heute' : 'Zurück zum Ende der Woche'}</button></div>`;
   }
   one(item) {
     return html`<div class="one h" style=${color(item.hue)}><small><${Kind} item=${item} plain/><span>${KINDS[item.art][0]}, ${item.where}, ${item.date}</span></small><h2>${item.titel}</h2><${Change} item=${item}/><div><button type="button" class="lnk" onClick=${() => this.goto(item.id)}>Eintrag lesen</button><button type="button" class="lnk" onClick=${this.back}>Zur Übersicht</button></div></div>`;
@@ -212,10 +213,10 @@ class App extends Component {
           ${line.early && html`<span class="eg">${line.early}</span>`}${line.late && html`<span class="eg out">${line.late}</span>`}
           ${line.marks.map(({ step, x }) => html`<span class=${state(step)} style=${{ left: `${x}%` }} title=${say(step)}/>`)}<span class="lb" style=${{ left: `${line.x}%` }}>${item.kurzname}</span></span></button>`;
     };
-    const ticks = Array.from({ length: patch.days }, (_, n) => { const number = n + 1, inMonth = number <= patch.length, shown = inMonth ? number : number - patch.length, week = new Date(Date.UTC(patch.year, Number(patch.month.slice(5)) - 1, number)).getUTCDay();
-      return html`<span class=${`ax${today && number === patch.today ? ' td' : week % 6 === 0 ? ' we' : ''}${(today && number === patch.today) || ([1, 8, 15, 22].includes(shown) && patch.days - number > 1 && !(today && Math.abs(number - patch.today) < 3)) ? '' : ' min'}`} style=${{ left: `${at(number)}%` }}>${shown}</span>`; });
+    const ticks = Array.from({ length: patch.days }, (_, n) => { const number = n + 1;
+      return html`<span class=${`ax${today && number === patch.today ? ' td' : n % 7 > 4 ? ' we' : ''}`} style=${{ left: `${at(number)}%` }}><i>${WEEKDAYS[n % 7]} </i>${Number(patch.dayAt(number).slice(8))}</span>`; });
     return html`<section class="tl" id="verlauf"><div class="w"><div class="hd"><h2>Verlauf</h2><p class="key"><span><i/>passiert</span><span><i class="o"/>geplant</span></p></div>
-      <div class=${filtered ? 'tr filtered' : long && !all ? 'tr short' : 'tr'} role="group" aria-label=${`Zeitleiste vom 1. ${patch.name} bis 10. ${patch.nextName}`}>
+      <div class=${filtered ? 'tr filtered' : long && !all ? 'tr short' : 'tr'} role="group" aria-label=${`Zeitleiste vom ${range(patch.from, patch.dayAt(patch.days))}`}>
         <div class="ov" ref=${this.setTrack} style=${{ '--n': patch.days }}><div class="gr"/>${today && html`<div class="fu" style=${{ left: `${(patch.today / patch.days) * 100}%` }}/>`}${(today || this.browsing()) && html`<div class="cu" style=${{ left: `${at(day)}%` }}/>`}</div>
         ${patch.categories.map((category) => { const items = patch.items.filter((item) => item.kategorie === category.id); return html`<div key=${category.id} class=${`lane h${items.some((item) => matches(item, this.state)) ? '' : ' dim'}`} style=${color(category.farbton)}><b><${Icon} d=${SYMBOLS[category.symbol] || SYMBOLS.etikett}/><span>${category.name}</span></b><div>${items.map(row)}</div></div>`; })}
         <div class="axis" aria-hidden="true">${ticks}<b style=${{ left: '0%' }}>${patch.name}</b><b style=${{ left: `${(patch.length / patch.days) * 100}%` }}>${patch.nextName}</b></div>
@@ -250,11 +251,11 @@ class App extends Component {
     return html`<section><h2>Nächste Updates</h2><ul>${coming.map((step) => {
       const key = stepKey(step), open = this.state.coming === key;
       return html`<li key=${key} class="h" style=${color(step.hue)}><b>${step.when}</b><div><button type="button" aria-expanded=${step.here ? null : open} onClick=${() => (step.here ? this.goto(step.id) : this.setState({ coming: open ? '' : key }))}><b>${step.kurzname}</b> <span>${step.text}</span></button>
-        ${open && html`<div class="mr"><p><strong>${step.titel}</strong></p><p>${step.story}</p><p><${Sources} of=${step.quellen}/></p>${step.monat && html`<a class="lnk" href=${address({ eintrag: step.id })} onClick=${(event) => this.visit(event, { eintrag: step.id })}>In Patch ${step.monat} lesen</a>`}</div>`}</div></li>`;
+        ${open && html`<div class="mr"><p><strong>${step.titel}</strong></p><p>${step.story}</p><p><${Sources} of=${step.quellen}/></p>${step.woche && html`<a class="lnk" href=${address({ eintrag: step.id })} onClick=${(event) => this.visit(event, { eintrag: step.id })}>In Patch ${step.woche} lesen</a>`}</div>`}</div></li>`;
     })}</ul></section>`;
   }
   archive(patch) {
-    return html`<section id="archiv"><h2>${patch.current ? 'Ältere Patches' : 'Alle Patches'}</h2><ul>${patch.months.filter((item) => item.monat !== patch.month).map((item) => html`<li key=${item.monat}><b>${item.monat}</b><span>${item.eintraege ? html`<a href=${address({ patch: item.monat })} onClick=${(event) => this.visit(event, { patch: item.monat })}>${item.satz || monthName(item.monat)}</a> <small>${item.eintraege === 1 ? '1 Eintrag' : `${item.eintraege} Einträge`}</small>` : item.satz}</span></li>`)}</ul></section>`;
+    return html`<section id="archiv"><h2>${patch.current ? 'Ältere Patches' : 'Alle Patches'}</h2><ul>${patch.weeks.filter((item) => item.woche !== patch.week).map((item) => html`<li key=${item.woche}><b>${item.woche}</b><span>${item.eintraege ? html`<a href=${address({ patch: item.woche })} onClick=${(event) => this.visit(event, { patch: item.woche })}>${item.satz || range(item.von, item.bis)}</a> <small>${item.eintraege === 1 ? '1 Eintrag' : `${item.eintraege} Einträge`}</small>` : item.satz}</span></li>`)}${patch.months.map((item) => html`<li key=${item.monat}><b>${item.monat}</b><span>${item.satz}</span></li>`)}</ul></section>`;
   }
 }
 

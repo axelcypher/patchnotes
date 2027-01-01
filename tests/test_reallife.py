@@ -7,7 +7,7 @@ import pytest
 from patchnotes import create_app
 from patchnotes.config import links
 from patchnotes.sites.reallife import places
-from patchnotes.sites.reallife.dates import parse
+from patchnotes.sites.reallife.dates import days_of, parse, week_of
 from patchnotes.sites.reallife.store import Store
 
 KEY, ZONE = "k" * 40, ZoneInfo("Europe/Berlin")
@@ -61,7 +61,7 @@ def test_a_story_goes_online(client):
     assert new["ergebnis"] == "angelegt" and new["revision"] == 1 and new["status"] == "online" and new["url"].endswith("?eintrag=1")
     assert "Deutschland" in new["ort_gefunden"] and new["hinweise"] == []
     shown = page(client)
-    assert shown["monat"] == "2026.05" and shown["eintraege"][0]["titel"] == "Ein See taucht wieder auf"
+    assert shown["woche"] == "2026.KW19" and shown["eintraege"][0]["titel"] == "Ein See taucht wieder auf"
     assert "belegstelle" not in json.dumps(shown) and "Zitat" not in json.dumps(shown)
 
 
@@ -129,30 +129,72 @@ def test_looks_need_no_review(client):
     assert call(client, "update_entry", story_id=1, revision=1, hervorheben=True)["status"] == "online"
 
 
-def test_a_month_keeps_its_version(client, clock):
+def test_a_week_keeps_its_version(client, clock):
     call(client, "submit_entry", **story())
-    clock.day = date(2026, 6, 3)
-    assert page(client)["monat"] == "2026.05"  # June is still empty
-    call(client, "add_event", story_id=1, revision=1, client_request_id="event-0003", **step("2026-06-02", text="Der See geht wieder"))
-    assert page(client)["monat"] == "2026.06" and len(page(client)["eintraege"][0]["schritte"]) == 2
-    assert len(page(client, monat="2026.05")["eintraege"][0]["schritte"]) == 1
-    assert page(client, eintrag=1)["monat"] == "2026.06"
+    clock.day = date(2026, 5, 13)
+    assert page(client)["woche"] == "2026.KW19"  # the new week is still empty
+    call(client, "add_event", story_id=1, revision=1, client_request_id="event-0003", **step("2026-05-12", text="Der See geht wieder"))
+    assert page(client)["woche"] == "2026.KW20" and len(page(client)["eintraege"][0]["schritte"]) == 2
+    assert len(page(client, woche="2026.KW19")["eintraege"][0]["schritte"]) == 1
+    assert page(client, eintrag=1)["woche"] == "2026.KW20" and call(client, "get_entry", story_id=1)["wochenstaende"] == {"2026.KW19": 1, "2026.KW20": 2}
     call(client, "withdraw_entry", story_id=1, revision=2, grund="Irrtum")
-    assert page(client, monat="2026.05")["eintraege"] == [] and call(client, "search_entries")["gesamt"] == 0
+    assert page(client, woche="2026.KW19")["eintraege"] == [] and call(client, "search_entries")["gesamt"] == 0
     assert call(client, "get_entry", story_id=1)["status"] == "zurueckgezogen"
 
 
-def test_a_corrected_date_leaves_the_wrong_month(client, clock):
+def test_a_corrected_date_leaves_the_later_week(client, clock):
     clock.day = date(2026, 6, 3)
     call(client, "submit_entry", **story(schritte=[step("2026-06-01")]))
     call(client, "update_entry", story_id=1, revision=1, schritte=[step("2026-05-31", schritt_id=1)])
-    assert page(client, monat="2026.06")["eintraege"] == [] and len(page(client, monat="2026.05")["eintraege"]) == 1
+    assert page(client, woche="2026.KW23")["eintraege"] == [] and len(page(client, woche="2026.KW22")["eintraege"]) == 1
+
+
+def test_a_week_over_new_year(client, clock):
+    clock.day = date(2027, 1, 1)
+    call(client, "submit_entry", **story(schritte=[step("2026-12-28")]))
+    call(client, "submit_entry", **story(titel="Neujahr", schritte=[step("2027-01-01")]))
+    shown = page(client)
+    assert (shown["woche"], shown["von"], shown["bis"], shown["folgende"], len(shown["eintraege"])) == ("2026.KW53", "2026-12-28", "2027-01-03", "2027.KW01", 2)
+    clock.day = date(2027, 1, 4)
+    call(client, "submit_entry", **story(titel="Montag", schritte=[step("2027-01-04")]))
+    assert [item["woche"] for item in page(client)["wochen"]] == ["2027.KW01", "2026.KW53"]
+
+
+def test_old_addresses_of_a_month(client):
+    call(client, "submit_entries", eintraege=[story(), story(titel="Zweiter", schritte=[step("2026-05-12")])])
+    assert page(client, woche="2026.05")["woche"] == "2026.KW20" and page(client, woche="2026.02")["eintraege"] == []
+
+
+def test_monthly_data_becomes_weekly(tmp_path, clock, monkeypatch):
+    clock.day = date(2026, 5, 20)
+    store = Store(tmp_path / "m.db", ZONE)
+    store.add_category("Natur", 120, "blatt")
+    store.submit({**story(), "client_request_id": "request-a1"})
+    store.add_event(1, 1, "request-a2", step("2026-05-06"))
+    store.add_event(1, 2, "request-a3", step("2026-05-12"))
+    store.submit({**story(titel="Geprüft", status="pruefung", pruefgrund="Zahlen"), "client_request_id": "request-b1"})
+    store.decide(2, 1, "freigegeben", "")
+    store.update(2, 1, {"text": "Wartet."})
+    with store.write() as db:  # back to the monthly tables
+        before = [tuple(row) for row in db.execute("SELECT * FROM published ORDER BY story_id, week")]
+        status = [tuple(row) for row in db.execute("SELECT * FROM stories")]
+        for statement in ("DROP TABLE published", "DROP TABLE patches", "ALTER TABLE month_patches RENAME TO patches", "ALTER TABLE patch_revisions RENAME COLUMN patch TO month",
+                          "CREATE TABLE published (story_id INTEGER NOT NULL, month TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (story_id, month))",
+                          "INSERT INTO published VALUES(1,'2026.05',3,'x')", "INSERT INTO patches VALUES('2026.04','Ruhig.','x')", "PRAGMA user_version=2"):
+            db.execute(statement)
+    store = Store(tmp_path / "m.db", ZONE)
+    with store.write() as db:
+        assert [tuple(row) for row in db.execute("SELECT * FROM published ORDER BY story_id, week")] == before
+        assert [tuple(row) for row in db.execute("SELECT * FROM stories")] == status
+    assert [row[:3] for row in before] == [(1, "2026.KW19", 2), (1, "2026.KW20", 3), (2, "2026.KW19", 1)]
+    assert store.patch()["monate"] == [{"monat": "2026.04", "satz": "Ruhig."}]
+    assert Store(tmp_path / "m.db", ZONE).patch()["woche"] == "2026.KW20"
 
 
 def test_planned_stories_stand_only_under_next_updates(client):
     call(client, "submit_entry", **story(schritte=[step("Herbst 2026", "geplant")]))
     shown = page(client)
-    assert shown["eintraege"] == [] and shown["monate"] == [] and shown["naechste"][0]["datum"] == "Herbst 2026" and shown["naechste"][0]["monat"] is None
+    assert shown["eintraege"] == [] and shown["wochen"] == [] and shown["naechste"][0]["datum"] == "Herbst 2026" and shown["naechste"][0]["woche"] is None
 
 
 def test_due_moved_and_cancelled(client, clock):
@@ -220,19 +262,26 @@ def test_dates(value, first, last):
     assert (parse(value)["von"], parse(value)["bis"]) == (first, last)
 
 
+@pytest.mark.parametrize("value, week", [("2026-12-27", "2026.KW52"), ("2026-12-28", "2026.KW53"), ("2027-01-03", "2026.KW53"), ("2027-01-04", "2027.KW01"), ("2024-12-30", "2025.KW01")])
+def test_weeks(value, week):
+    assert week_of(value) == week and days_of(week)[0] <= value <= days_of(week)[1]
+
+
 def test_patch_sentence(client):
     call(client, "submit_entry", **story())
-    call(client, "update_patch", monat="2026.05", satz="Ein See ist zurück.")
-    call(client, "update_patch", monat="2026-03", satz="Ruhig.")
+    call(client, "update_patch", woche="2026.KW19", satz="Ein See ist zurück.")
+    assert call(client, "update_patch", monat="2026-W10", satz="Ruhig.")["woche"] == "2026.KW10"  # clients with the old list of fields
     shown = page(client)
-    assert shown["satz"] == "Ein See ist zurück." and [item["monat"] for item in shown["monate"]] == ["2026.05", "2026.03"]
-    assert isinstance(call(client, "update_patch", monat="2026.06", satz="x"), str) and client.get("/api/patch?monat=x").status_code == 400
+    assert shown["satz"] == "Ein See ist zurück." and [item["woche"] for item in shown["wochen"]] == ["2026.KW19", "2026.KW10"]
+    for wrong in ("2026.KW22", "2026.05", "2026.KW00", "2025.KW53", "KW19", None):
+        assert "woche" in call(client, "update_patch", woche=wrong, satz="x")
+    assert client.get("/api/patch?woche=x").status_code == 400
 
 
 def test_seed_runs_once(tmp_path, clock):
     seed = tmp_path / "seed.json"
     entry = {key: value for key, value in story(geprueft=True).items() if key not in ("status", "client_request_id")}
-    seed.write_text(json.dumps({"name": "a", "kategorien": [{"name": "Natur", "farbton": 1, "symbol": "blatt"}], "eintraege": [entry], "patches": [{"monat": "2026.04", "satz": "Ruhig."}]}))
+    seed.write_text(json.dumps({"name": "a", "kategorien": [{"name": "Natur", "farbton": 1, "symbol": "blatt"}], "eintraege": [entry], "patches": [{"woche": "2026.KW15", "satz": "Ruhig."}]}))
     store = Store(tmp_path / "s.db", ZONE)
     assert store.seed(seed) == 1 and store.seed(seed) == 0
     assert store.update(1, 1, {"text": "Neu."})["status"] == "pruefung"
@@ -262,10 +311,10 @@ def test_a_planned_story_stays_until_it_is_resolved(client, clock):
     assert [item["id"] for item in page(client)["naechste"]] == [1]
 
 
-def test_a_corrected_date_leaves_the_wrong_month(client):
-    call(client, "submit_entry", **story(schritte=[step("2026-04-30")]))
+def test_a_corrected_date_leaves_the_earlier_week(client):
+    call(client, "submit_entry", **story(schritte=[step("2026-04-26")]))
     call(client, "update_entry", story_id=1, revision=1, schritte=[step("2026-05-01", schritt_id=1)])
-    assert [item["monat"] for item in page(client)["monate"]] == ["2026.05"]
+    assert [item["woche"] for item in page(client)["wochen"]] == ["2026.KW18"]
 
 
 def test_own_coordinates_survive_the_same_place(client):

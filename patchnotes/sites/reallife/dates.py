@@ -50,12 +50,33 @@ def parse(value, name="datum"):
     return {"datum": " ".join(filter(None, (part, period, str(year)))), "von": first.isoformat(), "bis": last.isoformat()}
 
 
-def month_of(day):
-    return day[:7].replace("-", ".")
+def week_of(day):
+    """The ISO week of a day, Monday to Sunday: 2027-01-01 is in 2026.KW53."""
+    year, week, _ = date.fromisoformat(day).isocalendar()
+    return f"{year}.KW{week:02}"
 
 
-def parse_month(value, name="monat"):
-    """2026.12 (or 2026-12) as 2026.12."""
-    if not isinstance(value, str) or not re.fullmatch(r"\d{4}[.-](0[1-9]|1[0-2])", value) or int(value[:4]) < FIRST_YEAR:
-        raise Invalid(f"{name} must be a month like 2026.12")
-    return value.replace("-", ".")
+def parse_week(value, name="woche"):
+    """2026.KW53 (or 2026-W53) as 2026.KW53."""
+    found = re.fullmatch(r"(\d{4})[.-](?:KW|W)(\d{2})", value, re.ASCII) if isinstance(value, str) else None
+    try:
+        if not found or not FIRST_YEAR <= int(found[1]) <= 9000:
+            raise ValueError
+        date.fromisocalendar(int(found[1]), int(found[2]), 1)
+    except ValueError:
+        raise Invalid(f"{name} must be a week like 2026.KW53, patches are weekly") from None
+    return f"{found[1]}.KW{found[2]}"
+
+
+def days_of(week):
+    """Monday and Sunday of a week."""
+    year, number = int(week[:4]), int(week[-2:])
+    return date.fromisocalendar(year, number, 1).isoformat(), date.fromisocalendar(year, number, 7).isoformat()
+
+
+def weeks_of_month(value):
+    """First and last week of a month like 2026.12, None for anything else: addresses from the time of the monthly patches."""
+    if not re.fullmatch(r"\d{4}[.-](0[1-9]|1[0-2])", value, re.ASCII) or not FIRST_YEAR <= int(value[:4]) <= 9000:
+        return None
+    first, last = _months(int(value[:4]), int(value[5:]), 1)
+    return week_of(first.isoformat()), week_of(last.isoformat())
