@@ -29,6 +29,7 @@ SOURCE_FIELDS = ("url", "herausgeber", "veroeffentlicht_am", "belegstelle")
 LOOKS = ("kategorie", "skala_ende", "lat", "lon", "zweiter_lat", "zweiter_lon", "ort_gefunden", "zweiter_ort_gefunden", "umlaufbahn", "hervorheben", "suchworte", "naechste_schritt_id")
 WORD = 4
 
+
 def happened(state):
     return [step for step in state["schritte"] if step["stand"] == "passiert"]
 
