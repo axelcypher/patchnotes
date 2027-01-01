@@ -95,7 +95,7 @@ def number(name, value, low, high=2**53):
 
 
 class Database:
-    """One SQLite file. SCHEMA is a list of scripts, one per version, only ever extended at the end."""
+    """One SQLite file. SCHEMA is a list of scripts, one per version, only ever extended at the end. A function instead of a script gets the connection."""
     SCHEMA = []
     MARK = 0  # says in the file which site it belongs to; files from before the marks have 0 and belong to the team site
 
@@ -115,7 +115,9 @@ class Database:
                 raise RuntimeError(f"The database is newer (schema {version}) than this version (schema {len(self.SCHEMA)})")
             db.execute(f"PRAGMA application_id={self.MARK}")
             for number, script in enumerate(self.SCHEMA[version:], version + 1):
-                for statement in script.split(";"):
+                if callable(script):
+                    script(db)
+                for statement in () if callable(script) else script.split(";"):
                     if statement.strip():
                         db.execute(statement)
                 db.execute(f"PRAGMA user_version={number}")

@@ -1,7 +1,7 @@
 // Turns the answer of /api/patch into what the page draws. No DOM in here.
 export const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const KINDS = { neu: ['Neu', 'M8 2v12M2 8h12'], geaendert: ['Geändert', 'M2 6h11l-3-3M14 10H3l3 3'], behoben: ['Behoben', 'M2 8.5l4 4 8-9'], offen: ['Offen', 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M8 4.8v3.6l2.4 1.5'] };
-export const AHEAD = 10; // days of the next month the timeline still shows
+export const AHEAD = 7; // days of the next week the timeline still shows
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 const norm = (text) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -11,7 +11,9 @@ const utc = (day) => { const [y, m, d] = day.split('-').map(Number); return Date
 export const isDay = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text);
 export const longDate = (day, year) => { const [y, m, d] = day.split('-').map(Number); return `${d}. ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`; };
 export const shortDate = (day, year) => { const [y, m, d] = day.split('-').map(Number); return `${d}.${m}.${year ? y : ''}`; };
-export const monthName = (month) => `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+export const weekName = (week) => `KW ${Number(week.slice(-2))}`;
+/** "28. Dezember bis 3. Januar" */
+export const range = (from, to) => `${from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))}.` : longDate(from)} bis ${longDate(to)}`;
 
 /** The last number in a text like "3,75–4,00 %", and what stands behind it. */
 function amount(text) {
@@ -26,11 +28,11 @@ function scale(entry) {
 }
 
 export function prepare(data) {
-  const [year, month] = data.monat.split('.').map(Number), first = Date.UTC(year, month - 1, 1), length = new Date(Date.UTC(year, month, 0)).getUTCDate(), days = length + AHEAD;
+  const year = Number(data.woche.slice(0, 4)), first = utc(data.von), length = 7, days = length + AHEAD;
   const index = (day) => Math.round((utc(day) - first) / 864e5) + 1;
-  const known = data.monat === data.aktuell || data.monate.some((item) => item.monat === data.monat);
-  const today = index(data.heute), current = data.monat === data.aktuell, last = clamp(today, 1, length);
-  const nextName = MONTHS[month % 12];
+  const dayAt = (number) => new Date(first + (number - 1) * 864e5).toISOString().slice(0, 10);
+  const known = data.woche === data.aktuell || data.wochen.some((item) => item.woche === data.woche);
+  const today = index(data.heute), current = data.woche === data.aktuell, last = clamp(today, 1, length);
   const show = (day, long) => { const other = Number(day.slice(0, 4)) !== year && (index(day) < 1 || index(day) > days); return long ? longDate(day, other) : shortDate(day, other); };
   const steps = (entry) => entry.schritte.map((step) => {
     const past = step.stand === 'passiert', from = index(step.von), to = past ? Math.min(index(step.bis), Math.max(last, from)) : index(step.bis), exact = isDay(step.datum);
@@ -53,7 +55,7 @@ export function prepare(data) {
   for (const item of items) newest.set(item.kategorie, Math.max(newest.get(item.kategorie) ?? -1, item.last));
   const categories = [...newest].sort((a, b) => (data.kategorien[a[0]].rang ?? 100) - (data.kategorien[b[0]].rang ?? 100) || b[1] - a[1]).map(([id]) => ({ id, ...data.kategorien[id] }));
   const coming = data.naechste.map((step) => ({ ...step, hue: data.kategorien[step.kategorie].farbton, when: isDay(step.datum) ? shortDate(step.datum, true) : step.datum, here: items.some((item) => item.id === step.id) }));
-  return { known, month: data.monat, name: MONTHS[month - 1], nextName, year, length, days, today, last, current, newest: data.aktuell, updated: data.stand, items, categories, coming, months: data.monate, lead: data.satz || fallback(items) };
+  return { known, week: data.woche, from: data.von, to: data.bis, name: weekName(data.woche), nextName: weekName(data.folgende), dayAt, length, days, today, last, current, newest: data.aktuell, updated: data.stand, items, categories, coming, weeks: data.wochen, months: data.monate, lead: data.satz || fallback(items) };
 }
 function fallback(items) {
   const names = [...items].sort((a, b) => b.hervorheben - a.hervorheben || b.last - a.last).slice(0, 4).map((item) => item.kurzname);

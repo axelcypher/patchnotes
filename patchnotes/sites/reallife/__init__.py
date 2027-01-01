@@ -23,7 +23,7 @@ def page():
 
 @pages.get("/api/patch")
 def patch():
-    return jsonify(current_app.extensions["store"].patch(request.args.get("monat"), int_arg("eintrag", 0)))
+    return jsonify(current_app.extensions["store"].patch(request.args.get("woche"), int_arg("eintrag", 0)))
 
 
 SITE = Site(

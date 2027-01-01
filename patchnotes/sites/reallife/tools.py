@@ -8,7 +8,7 @@ from .dates import FORMS
 from .store import KINDS, LIMITS, MAX_SOURCES, MAX_STEPS, PLACES, RELATIONS, STATUS, Invalid
 
 INSTRUCTIONS = (
-    "World events as patch notes, one patch per month. Call find_similar before every new story: a known event gets a step with add_event, not a second story. "
+    "World events as patch notes, one patch per week, named like 2026.KW53 (ISO week, Monday to Sunday). Call find_similar before every new story: a known event gets a step with add_event, not a second story. "
     "Every step that has happened needs a source. Clear and harmless reports go online directly; war, casualties, diseases, accusations against people and "
     "contradicting sources go to review (status pruefung with pruefgrund). A date that is reached never turns a planned step into one that has happened. "
     "Daily: get_reviews, get_due_events, then the news. Changes need the current revision."
@@ -92,7 +92,7 @@ TOOLS = {
         lambda s, a: page_of(s.search(a.get("text", ""), a.get("von"), a.get("bis"), a.get("kategorie"), a.get("status")), a, "eintraege")),
     "get_entry": ("One story with its history; revision shows a former state", schema({"story_id": STORY, "revision": {**REVISION, "description": "A former revision; leave out for the newest"}}, ["story_id"]), READ,
                   lambda s, a: _link(s.entry(a["story_id"], a.get("revision")))),
-    "find_similar": ("Stories of all months that may tell the same event. Call it before every new story", schema({
+    "find_similar": ("Stories of all weeks that may tell the same event. Call it before every new story", schema({
         "thema": text("What it is about", maxLength=300), "beteiligte": text("People, countries, organisations", maxLength=300), "ort": text("Place", maxLength=80),
         "quellen": {"type": "array", "items": {"type": "string"}, "description": "Addresses of the sources"}, **PAGING}, ["thema"]), READ,
         lambda s, a: page_of(s.similar(a["thema"], a.get("beteiligte"), a.get("ort"), a.get("quellen") or ()), a, "treffer")),
@@ -105,7 +105,7 @@ TOOLS = {
         "story_id": STORY, "revision": REVISION, "client_request_id": REQUEST, "datum": DATE, "text": STEPS["items"]["properties"]["text"],
         "stand": {"type": "string", "enum": ["passiert", "geplant"]}, "quellen": SOURCES, "schritt_id": STEP_ID, "bezug": {"type": "string", "enum": list(RELATIONS)},
         "neues_datum": DATE, "neuer_text": STEPS["items"]["properties"]["text"]}, ["story_id", "revision", "client_request_id", "datum", "text", "stand"]), ADD, _add_event),
-    "withdraw_entry": ("Take a wrong story off the page, in all months; its history is kept", schema({"story_id": STORY, "revision": REVISION, "grund": text("Why", maxLength=LIMITS["grund"])}, ["story_id", "revision", "grund"]), CHANGE,
+    "withdraw_entry": ("Take a wrong story off the page, in all weeks; its history is kept", schema({"story_id": STORY, "revision": REVISION, "grund": text("Why", maxLength=LIMITS["grund"])}, ["story_id", "revision", "grund"]), CHANGE,
                        lambda s, a: s.withdraw(a["story_id"], a["revision"], a["grund"])),
     "list_categories": ("The categories with their number of stories, and the symbols to choose from", schema(PAGING), READ,
                         lambda s, a: page_of(s.categories(), a, "kategorien") | {"symbole": SYMBOLS}),
@@ -125,8 +125,9 @@ TOOLS = {
     "set_recheck": ("Look at a due step again only from this day on; neither its date nor the revision changes", schema({
         "story_id": STORY, "schritt_id": STEP_ID, "erneut_pruefen_am": {"type": MAYBE, "description": "YYYY-MM-DD, null removes it"}}, ["story_id", "schritt_id"]), ADD,
         lambda s, a: s.recheck(a["story_id"], a["schritt_id"], a.get("erneut_pruefen_am"))),
-    "update_patch": ("The sentence about a month: it opens the page and later stands in the list of older patches", schema({"monat": text("JJJJ.MM"), "satz": text("One to three short sentences", maxLength=LIMITS["satz"])}, ["monat", "satz"]), CHANGE,
-                     lambda s, a: s.set_patch(a["monat"], a["satz"])),
+    "update_patch": ("The sentence about a week: it opens the page and later stands in the list of older patches. Patches are weekly", schema({
+        "woche": text("JJJJ.KWnn, the ISO week, e.g. 2026.KW53"), "monat": text("Former name of woche, takes the same week; only for clients that do not know woche yet"), "satz": text("One to three short sentences", maxLength=LIMITS["satz"])}, ["satz"]), CHANGE,
+                     lambda s, a: s.set_patch(a.get("woche") or a.get("monat"), a["satz"])),
 }
 
 
